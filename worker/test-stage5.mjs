@@ -271,7 +271,7 @@ async function mockFetch(input, init = {}) {
       const row = db.hb2_admin_login_tokens.find(
         (r) =>
           r.token_hash === args.p_token_hash &&
-          r.purpose === "admin_sign_in" &&
+          r.purpose === "admin_set_password" &&
           r.consumed_at === null &&
           r.invalidated_at === null &&
           r.expires_at > nowIso() &&
@@ -590,14 +590,15 @@ function lastEmailToken() {
 }
 
 async function signInAdmin(ipNumber) {
-  await call(env, "/admin/sign-in", {
+  // Stage 53: set-password link, then password is set on confirm.
+  await call(env, "/admin/forgot-password", {
     headers: IP(ipNumber),
     form: { email: ADMIN_EMAIL },
   });
   const token = lastEmailToken();
   const confirm = await call(env, "/admin/auth/confirm", {
     headers: IP(ipNumber),
-    form: { token },
+    form: { token, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
   });
   const setCookie = confirm.response.headers.get("set-cookie") ?? "";
   const cookieMatch = setCookie.match(/hb_admin_session=([^;]+)/);
@@ -638,28 +639,28 @@ check(
 );
 
 const emailsBefore = sentEmails.length;
-const unknownResponse = await call(env, "/admin/sign-in", {
+const unknownResponse = await call(env, "/admin/forgot-password", {
   headers: IP(2),
   form: { email: "nobody@example.invalid" },
 });
-const inactiveResponse = await call(env, "/admin/sign-in", {
+const inactiveResponse = await call(env, "/admin/forgot-password", {
   headers: IP(3),
   form: { email: INACTIVE_ADMIN_EMAIL },
 });
 check(
-  "admin sign-in: unknown and inactive emails get identical generic page, no email",
+  "admin set-password: unknown and inactive emails get identical generic page, no email",
   unknownResponse.response.status === 200 &&
     unknownResponse.text === inactiveResponse.text &&
     unknownResponse.text.includes("Check your email") &&
     sentEmails.length === emailsBefore,
 );
 
-const activeResponse = await call(env, "/admin/sign-in", {
+const activeResponse = await call(env, "/admin/forgot-password", {
   headers: IP(4),
   form: { email: ADMIN_EMAIL },
 });
 check(
-  "admin sign-in: allowlisted email gets same generic page and one link email",
+  "admin set-password: allowlisted email gets same generic page and one link email",
   activeResponse.text === unknownResponse.text &&
     sentEmails.length === emailsBefore + 1 &&
     sentEmails[sentEmails.length - 1].to[0].email === ADMIN_EMAIL &&
@@ -686,7 +687,7 @@ const tampered =
   validToken.slice(0, -1) + (validToken.endsWith("A") ? "B" : "A");
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(5),
-  form: { token: tampered },
+  form: { token: tampered, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: tampered token rejected, no session, real link unburned",
@@ -697,7 +698,7 @@ check(
 );
 
 // Inactive at consume: issue for admin2, deactivate, confirm fails.
-await call(env, "/admin/sign-in", {
+await call(env, "/admin/forgot-password", {
   headers: IP(6),
   form: { email: ADMIN2_EMAIL },
 });
@@ -705,7 +706,7 @@ const admin2Token = lastEmailToken();
 admin2Row.is_active = false;
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(6),
-  form: { token: admin2Token },
+  form: { token: admin2Token, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: deactivated after issue is rejected at consume, token unburned",
@@ -719,7 +720,7 @@ admin2Row.is_active = true;
 
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(4),
-  form: { token: validToken },
+  form: { token: validToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 const setCookie = r.response.headers.get("set-cookie") ?? "";
 const rawAdminSession = (setCookie.match(/hb_admin_session=([^;]+)/) ?? [])[1] ?? "";
@@ -742,7 +743,7 @@ check(
 // Single-use: the same link again creates no second session.
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(40),
-  form: { token: validToken },
+  form: { token: validToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: reused link rejected, no second session",
@@ -753,19 +754,19 @@ check(
 
 // Reissue invalidates the older link; only the newest can work, and
 // only digests are stored.
-await call(env, "/admin/sign-in", {
+await call(env, "/admin/forgot-password", {
   headers: IP(41),
   form: { email: ADMIN_EMAIL },
 });
 const olderToken = lastEmailToken();
-await call(env, "/admin/sign-in", {
+await call(env, "/admin/forgot-password", {
   headers: IP(42),
   form: { email: ADMIN_EMAIL },
 });
 const newestToken = lastEmailToken();
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(43),
-  form: { token: olderToken },
+  form: { token: olderToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: older link invalidated by newer request, digests only stored",
@@ -786,7 +787,7 @@ const expiringRow = db.hb2_admin_login_tokens.find(
 expiringRow.expires_at = new Date(Date.now() - 60 * 1000).toISOString();
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(44),
-  form: { token: newestToken },
+  form: { token: newestToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: expired link rejected, no session, token unburned",
@@ -1290,16 +1291,16 @@ check(
 const emailsBeforeRate = sentEmails.length;
 let rateResponse;
 for (let i = 0; i < 6; i += 1) {
-  rateResponse = await call(env, "/admin/sign-in", {
+  rateResponse = await call(env, "/admin/forgot-password", {
     headers: IP(30),
     form: { email: "rate-limited@example.invalid" },
   });
 }
 const lastRequested = db.hb2_audit_logs
-  .filter((row) => row.action === "admin_sign_in_requested")
+  .filter((row) => row.action === "admin_set_password_requested")
   .at(-1);
 check(
-  "admin sign-in: 6th request in an hour is rate-limited, still generic",
+  "admin set-password: 6th request in an hour is rate-limited, still generic",
   rateResponse.response.status === 200 &&
     rateResponse.text.includes("Check your email") &&
     sentEmails.length === emailsBeforeRate &&
@@ -1323,7 +1324,7 @@ check(
 // Legacy bindings carry TURNSTILE_SECRET without a site key: no widget can
 // render, so enforcement must not lock out every form.
 const halfConfiguredEnv = { ...BASE_ENV, TURNSTILE_SECRET: "TEST_TURNSTILE_SECRET" };
-r = await call(halfConfiguredEnv, "/admin/sign-in", {
+r = await call(halfConfiguredEnv, "/admin/forgot-password", {
   headers: IP(32),
   form: { email: ADMIN_EMAIL },
 });
@@ -1365,7 +1366,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 52", r.text.includes('"stage":52'));
+check("health: stage 53", r.text.includes('"stage":53'));
 
 // ---------------------------------------------------------------------------
 

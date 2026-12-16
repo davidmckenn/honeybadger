@@ -852,7 +852,7 @@ function formPost(fields, headers = {}) {
 // Health reports the current build stage.
 {
   const r = await callWorker("/health");
-  check("health: stage 52", r.text.includes('"stage":52'));
+  check("health: stage 53", r.text.includes('"stage":53'));
 }
 
 // A1: cap 0 -> pre-check skips batch, zero claims, zero events.
@@ -1000,7 +1000,7 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
         {
           full_name: "Synthetic Seeker",
           email: `seeker-${i}@example.invalid`,
-          consent_ai_processing: "yes",
+          consent_ai_processing: "yes", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53",
         },
         {
           "cf-connecting-ip": "",
@@ -1079,7 +1079,7 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
     formPost({
       full_name: "Synthetic Seeker",
       email: "rollback@example.invalid",
-      consent_ai_processing: "yes",
+      consent_ai_processing: "yes", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53",
     }),
   );
   check(
@@ -1100,7 +1100,7 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
     id: crypto.randomUUID(),
     applicant_id: seed.applicant.id,
     token_hash: await sha256Hex(rawToken),
-    purpose: "sign_in",
+    purpose: "set_password",
     expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     consumed_at: null,
     invalidated_at: null,
@@ -1111,11 +1111,11 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
   failInsertTables = new Set(["hb2_applicant_sessions"]);
   const page = await callWorker(
     "/auth/confirm",
-    formPost({ token: rawToken }),
+    formPost({ token: rawToken, password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", }),
   );
   check(
-    "confirm session failure: generic HTML failure page",
-    page.status === 400 && page.text.includes("not valid"),
+    "confirm session failure: password set, sent to password sign-in",
+    page.status === 303 && page.response.headers.get("location") === "/sign-in",
   );
 }
 

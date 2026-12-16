@@ -716,7 +716,7 @@ const capValue = () =>
 import { readFileSync } from "node:fs";
 reset();
 let r = await call("/health");
-check("health: stage 52", r.text.includes('"stage":52'));
+check("health: stage 53", r.text.includes('"stage":53'));
 r = await call("/");
 check("footer: simple footer with categories, Privacy/Terms, copyright",
   r.text.includes('class="site-footer"') && r.text.includes("© 2026 HONEYBADGER") &&
@@ -876,7 +876,7 @@ check("priority: audit shows by_type + no remaining priority jobs",
   started52?.details?.by_type?.scrape_run === 1 &&
   started52?.details?.remaining_priority_jobs === 0,
   JSON.stringify(started52?.details ?? {}));
-check("gates: cap 0, no email (stage 52)",
+check("gates: cap 0, no email (stage 53)",
   capValue() === 0 && brevoCalls.length === 0);
 
 const failed51 = results.filter((x) => !x.pass);

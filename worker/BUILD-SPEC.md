@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-052
+Version: HB2-WORKER-SPEC-053
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4257,3 +4257,75 @@ discovery. Founder screenshots: 0 published / 0 drafts.
 - BUILD_STAGE 52, SW cache hb2-v52-1. Older-suite updates disclosed:
   health/SW/BUILD_STAGE 51→52 in suites 2-51.
 - Gates unchanged: send cap 0, no deploy/migration/SQL in this stage.
+
+## Stage 53: Password login — passwordless removed (2026-12-16)
+
+Founder decision 2026-12-16: "Change this sign in method let it be
+password login get rid of the passwordless system it is strain full."
+Email + password sign-in for applicant and admin. The one-time email
+link survives ONLY to set a first password (existing accounts) or
+reset a forgotten one; it never signs anyone in by itself.
+
+- **Hashing**: PBKDF2-HMAC-SHA-256 via WebCrypto, 210,000 iterations,
+  per-account 16-byte random salt, constant-time comparison
+  (`timingSafeEqual`). Stored `password_hash` is self-describing
+  (`pbkdf2-sha256$<iterations>$<64-hex>`) so the work factor can rise
+  without a schema change; `password_salt` holds salt hex;
+  `password_updated_at` stamps every set. Plaintext passwords are
+  never stored, logged or audited. Credentials are selected only on
+  auth paths, never in general applicant/admin column lists.
+- **Policy**: minimum 10 characters, maximum 256, confirm field must
+  match. Show/hide toggle and Caps Lock warning on every password
+  field (app.js, no inline handlers). Policy is checked BEFORE a
+  set-password token is consumed, so a weak/mismatched password
+  never burns the one-time link.
+- **Applicant**: registration sets the password directly and signs
+  in at once (30-day session, no email). Registering an existing
+  email stays generic (check-email page, set-password link emailed,
+  password/consents/photo untouched). `/sign-in` is email+password;
+  `/forgot-password` emails the set-password link (generic page,
+  return path carried in the fragment); `/auth/confirm` is now the
+  set-password page (token + new password POST). A successful
+  set/reset revokes every existing session, then issues a fresh
+  30-day session.
+- **Admin**: same shape — `/admin/sign-in` email+password,
+  `/admin/forgot-password`, `/admin/auth/confirm` set-password.
+  First admin password is set via the emailed link. 30-day sliding
+  admin session and sign-out-everywhere unchanged (Stage 48).
+- **Enumeration/timing**: one generic failure for unknown email, no
+  password set, wrong password and rate limiting; dummy PBKDF2
+  derivation on no-credential paths. Rate limits: login 5/hour per
+  email + 20/hour per IP (admin 5 + 10); set-password requests have
+  separate scopes (`password_reset_*` 5/20,
+  `admin_password_reset_*` 5/10) so resets cannot lock out login;
+  confirm/set 10/hour per IP. Turnstile behaviour unchanged.
+- **Audit**: `login_succeeded`/`login_failed` (method password,
+  reason codes), `password_set`, `set_password_requested`,
+  `set_password_link_sent`, `set_password_email_failed`,
+  `password_set_failed`, and admin equivalents. Hashed identifiers
+  only, as before.
+- **Copy**: sign-in/register/forgot/set pages, Privacy ("Your
+  password": salted one-way hash, link only for set/reset) and Terms
+  updated; no "no password" / sign-in-link copy remains.
+- **Migration REVIEW-009 (draft, NOT executed)** in `phase1/`:
+  password columns on `hb2_applicants` + `hb2_admin_allowlist` with
+  shape/all-or-none CHECKs; token purposes `sign_in` ->
+  `set_password`, `admin_sign_in` -> `admin_set_password` (live
+  old-purpose tokens invalidated, historical rows renamed);
+  purpose-filtered consume functions. Forward/rollback/tests +
+  summary with SHA-256 hashes and exact approval wording.
+  **Deploy order: REVIEW-009 first, then Stage 53 Worker — one
+  release.** Either side alone fails closed (generic sign-in
+  failure; links cannot issue/consume). No deploy/migration in this
+  stage; founder approval by exact version + hash required.
+- BUILD_STAGE 53, SW cache hb2-v53-1. Tests: new `test-stage53.mjs`
+  (31 checks: register/login/wrong/unknown/rate-limit, legacy
+  set + reset, admin set + login, passwordless removed, audit
+  hygiene, privacy copy). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 52→53 in suites 2–52; Stage 2 auth cases
+  rewritten to password flow (53→52 checks); Stage 3 return path
+  via set-password link; Stage 5 admin cases via
+  forgot/set-password; Stages 7/10/12 registration forms carry
+  passwords and expect 303 signed-in.
+- Gates unchanged: send cap 0, applicant-approval sending gate
+  untouched, agents still have no publish/send tool.

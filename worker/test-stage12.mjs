@@ -683,7 +683,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 52", r.text.includes('"stage":52'));
+check("health: stage 53", r.text.includes('"stage":53'));
 
 r = await call("/register");
 check("register: optional profile photo field, multipart",
@@ -697,6 +697,8 @@ function registerForm({ name, email, photoFile = null }) {
   form.set("full_name", name);
   form.set("email", email);
   form.set("consent_ai_processing", "yes");
+  form.set("password", "Synthetic-Password-53");
+  form.set("confirm_password", "Synthetic-Password-53");
   if (photoFile) form.set("photo", photoFile);
   return form;
 }
@@ -714,7 +716,7 @@ const photoApplicant = db.hb2_applicants.find(
   (a) => a.email_normalized === "photo@example.invalid",
 );
 check("register: PNG photo stored in public bucket + avatar_url",
-  r.response.status === 200 &&
+  r.response.status === 303 &&
   photoApplicant &&
   photoApplicant.avatar_url ===
     `https://example.supabase.co/storage/v1/object/public/hb2-public-assets/avatars/${photoApplicant.id}.png` &&
@@ -777,7 +779,7 @@ const noPhoto = db.hb2_applicants.find(
   (a) => a.email_normalized === "nophoto@example.invalid",
 );
 check("register: without photo account created, avatar empty",
-  r.response.status === 200 && noPhoto && !noPhoto.avatar_url);
+  r.response.status === 303 && noPhoto && !noPhoto.avatar_url);
 
 // --- Avatar precedence: uploaded > email photo > initial ------------------------
 
@@ -995,7 +997,7 @@ r = await call("/register", {
   }),
 });
 check("degradation: register with photo still creates account",
-  r.response.status === 200 &&
+  r.response.status === 303 &&
   db.hb2_applicants.some(
     (a) => a.email_normalized === "degraded-register@example.invalid",
   ) &&

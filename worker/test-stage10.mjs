@@ -567,7 +567,7 @@ const referenceFor = (id) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 52", r.text.includes('"stage":52'));
+check("health: stage 53", r.text.includes('"stage":53'));
 r = await call("/webhooks/email-inbound", { json: { from: "a@b.example", subject: "x", text: "y" } });
 check("inbound: 404 while secret binding unset", r.response.status === 404);
 
@@ -576,12 +576,12 @@ check("inbound: 404 while secret binding unset", r.response.status === 404);
 reset();
 r = await call("/register", {
   form: {
-    full_name: "New Synthetic", email: "new@example.invalid",
+    full_name: "New Synthetic", email: "new@example.invalid", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53",
     country_code: "SL", consent_ai_processing: "yes",
     consent_opportunity_matching: "yes",
   },
 });
-check("register: generic page", r.response.status === 200);
+check("register: signed in at once (Stage 53 password)", r.response.status === 303);
 const registered = db.hb2_applicants.find((a) => a.email_normalized === "new@example.invalid");
 check("hook: applicant_registered enqueues match_applicant",
   db.hb2_jobs.some((j) => j.job_type === "match_applicant" &&
@@ -1183,12 +1183,12 @@ await cron("0 6 * * *");
 check("degradation: cron ticks no-op without tables", brevoCalls.length === 0);
 r = await call("/register", {
   form: {
-    full_name: "Degraded Synthetic", email: "degraded@example.invalid",
+    full_name: "Degraded Synthetic", email: "degraded@example.invalid", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53",
     consent_ai_processing: "yes", consent_opportunity_matching: "yes",
   },
 });
 check("degradation: registration flow unaffected",
-  r.response.status === 200 &&
+  r.response.status === 303 &&
   db.hb2_applicants.some((a) => a.email_normalized === "degraded@example.invalid"));
 missingTables.clear();
 const degradedApp = applyDefaults("hb2_applications", {

@@ -11,14 +11,14 @@
  * pre-paint theme handling, sidebar/drawer layout, home page, search and
  * category shell pages, account-area shell pages, logo fallback, /health.
  * Stage 2 scope: native registration with explicit consent capture,
- * passwordless sign-in links (10-minute, single-use, fragment-carried,
- * consumed only by an explicit button POST), hashed sessions, logout with
+ * sign-in (Stage 53: email + password; one-time email links only to
+ * set a first password or reset a forgotten one), hashed sessions, logout with
  * CSRF protection, rate limits, audit rows with hashed identifiers, and
- * sign-in email through Brevo. The Worker is the only Supabase client; the
+ * set-password email through Brevo. The Worker is the only Supabase client; the
  * server-side secret never reaches the browser.
  * Stage 3 scope: category browse, search, home latest list, opportunity
  * detail, saved opportunities (toggle + list), apply shell page, and a
- * validated return path through the sign-in link. Read paths expose
+ * validated return path through sign-in. Read paths expose
  * published opportunities only, with explicit column lists; opportunity
  * text is untrusted and always escaped.
  * Stage 4 scope: private document upload/list/download/delete, application
@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 52;
+const BUILD_STAGE = 53;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -286,6 +286,10 @@ const RATE_LIMITS = {
   admin_login_email: 5,
   admin_login_ip: 10,
   admin_confirm_ip: 10,
+  password_reset_email: 5,
+  password_reset_ip: 20,
+  admin_password_reset_email: 5,
+  admin_password_reset_ip: 10,
   admin_discovery: 6,
   admin_scraper: 6,
   admin_browser_search: 30,
@@ -1141,10 +1145,11 @@ const APP_JS = `(function () {
     }
   });
 
-  // Sign-in confirmation: the raw token arrives in the URL fragment so it
-  // is never sent to a server or written to request logs. Read it, strip it
-  // from the visible URL, and arm the explicit Sign in button. Opening the
-  // page alone never consumes the token; only the button POST does.
+  // Set-password confirmation (Stage 53): the raw token arrives in the
+  // URL fragment so it is never sent to a server or written to request
+  // logs. Read it, strip it from the visible URL, and arm the explicit
+  // Set password button. Opening the page alone never consumes the
+  // token; only the button POST does.
   var confirmForm = document.getElementById("confirm-form");
   if (confirmForm) {
     var tokenField = document.getElementById("confirm-token");
@@ -1178,6 +1183,30 @@ const APP_JS = `(function () {
       }
     }
   }
+
+  // Stage 53 password fields: show/hide toggle + Caps Lock warning.
+  document.querySelectorAll("[data-password-toggle]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var field = document.getElementById(button.dataset.passwordToggle);
+      if (!field) return;
+      var show = field.type === "password";
+      field.type = show ? "text" : "password";
+      button.textContent = show ? "Hide" : "Show";
+      button.setAttribute("aria-pressed", show ? "true" : "false");
+      field.focus();
+    });
+  });
+  document.querySelectorAll("input[type=password][data-caps-warning]").forEach(function (field) {
+    var warning = document.getElementById(field.dataset.capsWarning);
+    if (!warning) return;
+    var update = function (event) {
+      var caps = event.getModifierState && event.getModifierState("CapsLock");
+      warning.hidden = !caps;
+    };
+    field.addEventListener("keyup", update);
+    field.addEventListener("keydown", update);
+    field.addEventListener("blur", function () { warning.hidden = true; });
+  });
 
   // Opportunity logos: if the image fails, swap in the initial-letter tile
   // that sits next to it (hidden) in the markup.
@@ -1380,7 +1409,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v52-1";
+var SW_CACHE_VERSION = "hb2-v53-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -2433,6 +2462,37 @@ a {
 .form-note {
   color: var(--muted);
   font-size: 0.92rem;
+}
+
+.password-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.password-row .form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.password-toggle {
+  flex: none;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.caps-warning {
+  color: var(--error);
+  font-size: 0.92rem;
+  margin: 6px 0 0;
 }
 
 .cf-turnstile {
@@ -4549,6 +4609,134 @@ function timingSafeEqual(left, right) {
 }
 
 // ---------------------------------------------------------------------------
+// Stage 53: password login (founder decision 2026-12-16: passwordless
+// sign-in was stressful and is removed). Email + password for applicant
+// and admin; a one-time email link exists ONLY to set a first password
+// (existing accounts) or reset a forgotten one. PBKDF2-HMAC-SHA-256 via
+// WebCrypto, per-account random salt, constant-time comparison. The
+// stored password_hash is self-describing
+// ("pbkdf2-sha256$<iterations>$<hex>") so the work factor can rise
+// later without a schema change; password_salt holds the salt hex.
+// Plaintext passwords are never stored, logged or audited.
+// ---------------------------------------------------------------------------
+
+const PASSWORD_MIN_LENGTH = 10;
+const PASSWORD_MAX_LENGTH = 256;
+const PASSWORD_PBKDF2_ITERATIONS = 210000;
+const PASSWORD_SALT_BYTES = 16;
+const PASSWORD_HASH_BYTES = 32;
+
+function passwordPolicyErrors(password, confirmPassword) {
+  const errors = [];
+  const value = String(password ?? "");
+  if (value.length < PASSWORD_MIN_LENGTH) {
+    errors.push(
+      `Your password must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+    );
+  }
+  if (value.length > PASSWORD_MAX_LENGTH) {
+    errors.push(
+      `Your password must be ${PASSWORD_MAX_LENGTH} characters or fewer.`,
+    );
+  }
+  if (confirmPassword !== undefined && value !== String(confirmPassword ?? "")) {
+    errors.push("The two passwords do not match. Type them again.");
+  }
+  return errors;
+}
+
+function hexDecode(hex) {
+  const clean = String(hex ?? "");
+  if (!/^[0-9a-f]*$/i.test(clean) || clean.length % 2 !== 0) return null;
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function pbkdf2Hex(password, saltBytes, iterations) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(String(password)),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: saltBytes,
+      iterations,
+    },
+    key,
+    PASSWORD_HASH_BYTES * 8,
+  );
+  return hexEncode(bits);
+}
+
+async function hashPassword(password) {
+  const salt = new Uint8Array(PASSWORD_SALT_BYTES);
+  crypto.getRandomValues(salt);
+  const derived = await pbkdf2Hex(
+    password,
+    salt,
+    PASSWORD_PBKDF2_ITERATIONS,
+  );
+  return {
+    password_hash:
+      `pbkdf2-sha256$${PASSWORD_PBKDF2_ITERATIONS}$${derived}`,
+    password_salt: hexEncode(salt),
+    password_updated_at: new Date().toISOString(),
+  };
+}
+
+// Constant-time verify. Malformed/absent stored credentials return
+// false after a dummy derivation, so "no account", "no password set"
+// and "wrong password" cost the same work and read identically.
+async function verifyPassword(password, storedHash, storedSalt) {
+  const match = /^pbkdf2-sha256\$(\d{4,7})\$([0-9a-f]{64})$/i.exec(
+    String(storedHash ?? ""),
+  );
+  const salt = hexDecode(storedSalt);
+  if (!match || !salt || salt.length < 8) {
+    await pbkdf2Hex(
+      String(password ?? ""),
+      new Uint8Array(PASSWORD_SALT_BYTES),
+      PASSWORD_PBKDF2_ITERATIONS,
+    ).catch(() => "");
+    return false;
+  }
+  const iterations = Math.min(
+    Math.max(Number(match[1]), 10000),
+    2000000,
+  );
+  const derived = await pbkdf2Hex(password, salt, iterations);
+  return timingSafeEqual(derived.toLowerCase(), match[2].toLowerCase());
+}
+
+// Shared password field markup: label, show/hide toggle, Caps Lock
+// warning, policy hint. autocomplete is current-password for sign-in,
+// new-password for register/set/reset.
+function passwordField({ id, label, autocomplete, hint = null }) {
+  return `
+      <div class="form-field">
+        <label class="form-label" for="${id}">${label}</label>
+        ${hint ? `<p class="form-hint">${hint}</p>` : ""}
+        <div class="password-row">
+          <input class="form-input" id="${id}" name="${id === "confirm-password" || id.endsWith("confirm-password") ? "confirm_password" : "password"}"
+            type="password" autocomplete="${autocomplete}"
+            minlength="${PASSWORD_MIN_LENGTH}" maxlength="${PASSWORD_MAX_LENGTH}"
+            required data-caps-warning="${id}-caps">
+          <button class="password-toggle" type="button"
+            data-password-toggle="${id}" aria-pressed="false">Show</button>
+        </div>
+        <p class="caps-warning" id="${id}-caps" hidden>Caps Lock is on.</p>
+      </div>`;
+}
+
+// ---------------------------------------------------------------------------
 // Stage 2: server-side Supabase client (PostgREST + RPC)
 //
 // The Worker is the only Supabase client. The secret key travels only in
@@ -5069,6 +5257,47 @@ async function findApplicantById(env, id) {
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
 
+// Stage 53 credentials are selected only on auth paths, never in the
+// general applicant column list, so hashes cannot leak into pages.
+// While REVIEW-009 is absent the columns do not exist: return null
+// credentials and password sign-in fails closed with the generic
+// error (set-password links also fail closed at insert).
+async function findApplicantCredentials(env, email) {
+  try {
+    const rows = await sbSelect(
+      env,
+      "hb2_applicants",
+      new URLSearchParams({
+        select: "id,email_normalized,deleted_at,password_hash,password_salt",
+        email_normalized: `eq.${email}`,
+        limit: "1",
+      }),
+    );
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
+  } catch (error) {
+    if (isMissingColumnError(error)) return null;
+    throw error;
+  }
+}
+
+async function createApplicantSession(env, applicantId, ipHash) {
+  const rawSession = randomToken();
+  const sessionHash = await sha256Hex(rawSession);
+  const now = new Date();
+  await sbInsert(env, "hb2_applicant_sessions", [
+    {
+      applicant_id: applicantId,
+      session_hash: sessionHash,
+      expires_at: new Date(
+        now.getTime() + SESSION_MAX_AGE_SECONDS * 1000,
+      ).toISOString(),
+      last_seen_at: now.toISOString(),
+      ip_hash: ipHash,
+    },
+  ]);
+  return rawSession;
+}
+
 // Resolve the session cookie to { session, sessionHash, applicant,
 // csrfToken }, or null. Any failure (unknown, revoked or expired session,
 // deleted applicant, upstream error) resolves to signed-out rather than an
@@ -5130,16 +5359,19 @@ async function loadAuth(request, env, ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Stage 2: sign-in link issuance
+// Stage 53: set-password link issuance (the only email link left)
 //
-// Invalidates the applicant's older unused links, stores only the new
-// token's digest, and emails the raw token in the URL fragment so it never
-// reaches server logs. Email failure is audited and reported to the caller
-// as `false`; the user-visible response never changes either way. Database
-// failures throw to the caller.
+// Existing accounts set their first password, and anyone who forgets
+// their password resets it, through a one-time email link. The link
+// never signs anyone in by itself: it opens the set-password page and
+// only the explicit POST (token + new password) consumes it.
+// Invalidates older unused links, stores only the token digest, and
+// emails the raw token in the URL fragment so it never reaches server
+// logs. Email failure is audited and reported as `false`; the
+// user-visible response never changes either way.
 // ---------------------------------------------------------------------------
 
-async function issueSignInLink(env, url, applicant, hashes, nextPath = null) {
+async function issueSetPasswordLink(env, url, applicant, hashes, nextPath = null) {
   const rawToken = randomToken();
   const tokenHash = await sha256Hex(rawToken);
   const nowIso = new Date().toISOString();
@@ -5158,7 +5390,7 @@ async function issueSignInLink(env, url, applicant, hashes, nextPath = null) {
     {
       applicant_id: applicant.id,
       token_hash: tokenHash,
-      purpose: "sign_in",
+      purpose: "set_password",
       requested_ip_hash: hashes.ipHash,
     },
   ]);
@@ -5173,30 +5405,34 @@ async function issueSignInLink(env, url, applicant, hashes, nextPath = null) {
   const text = [
     "Hello,",
     "",
-    "Use this link to sign in to HONEYBADGER:",
+    "Use this link to set your HONEYBADGER password:",
     "",
     link,
     "",
-    "The link expires in 10 minutes and can be used once.",
-    "If you did not request it, you can ignore this email.",
+    "The link expires in 10 minutes and can be used once. After that,",
+    "you sign in with your email address and password.",
+    "If you did not request it, you can ignore this email; your",
+    "password stays unchanged.",
     "",
     "HONEYBADGER",
   ].join("\n");
   const html = emailHtml({
-    paragraphs: ["Hello,", "Use this link to sign in to HONEYBADGER:"],
+    paragraphs: ["Hello,", "Use this link to set your HONEYBADGER password:"],
     after: [
-      "The link expires in 10 minutes and can be used once. " +
-        "If you did not request it, you can ignore this email.",
+      "The link expires in 10 minutes and can be used once. After " +
+        "that, you sign in with your email address and password. " +
+        "If you did not request it, you can ignore this email; your " +
+        "password stays unchanged.",
       "HONEYBADGER",
     ],
-    buttonLabel: "Sign in to HONEYBADGER",
+    buttonLabel: "Set my password",
     buttonUrl: link,
   });
 
   try {
     await sendEmail(env, {
       to: applicant.email_normalized,
-      subject: "Your HONEYBADGER sign-in link",
+      subject: "Set your HONEYBADGER password",
       text,
       html,
     });
@@ -5204,7 +5440,7 @@ async function issueSignInLink(env, url, applicant, hashes, nextPath = null) {
     await audit(env, {
       actorType: "applicant",
       actorHash: hashes.applicantHash,
-      action: "sign_in_email_failed",
+      action: "set_password_email_failed",
       targetType: "applicant",
       targetHash: hashes.emailHash,
       ipHash: hashes.ipHash,
@@ -5216,7 +5452,7 @@ async function issueSignInLink(env, url, applicant, hashes, nextPath = null) {
   await audit(env, {
     actorType: "applicant",
     actorHash: hashes.applicantHash,
-    action: "sign_in_link_sent",
+    action: "set_password_link_sent",
     targetType: "applicant",
     targetHash: hashes.emailHash,
     ipHash: hashes.ipHash,
@@ -5250,8 +5486,9 @@ function registerPage({ auth, values = {}, errors = [], turnstileSiteKey = null,
     : "/sign-in";
   const content = `
     <h1>Create your account</h1>
-    <p class="lede">Tell us who you are and what we may do with your
-      information. We will email you a sign-in link; there is no password.</p>
+    <p class="lede">Tell us who you are, choose a password, and tell us
+      what we may do with your information. You will sign in with your
+      email address and password.</p>
     ${formErrorBlock(errors)}
     <form method="post" action="/register" enctype="multipart/form-data" data-single-submit>
       ${nextField}
@@ -5267,6 +5504,17 @@ function registerPage({ auth, values = {}, errors = [], turnstileSiteKey = null,
           type="email" autocomplete="email" maxlength="254" required
           value="${escapeHtml(values.email ?? "")}">
       </div>
+      ${passwordField({
+        id: "register-password",
+        label: "Password",
+        autocomplete: "new-password",
+        hint: `At least ${PASSWORD_MIN_LENGTH} characters. Use a password you do not use elsewhere.`,
+      })}
+      ${passwordField({
+        id: "register-confirm-password",
+        label: "Type the password again",
+        autocomplete: "new-password",
+      })}
       <div class="form-field">
         <label class="form-label" for="register-phone">Phone (optional)</label>
         <input class="form-input" id="register-phone" name="phone"
@@ -5336,7 +5584,7 @@ function registerPage({ auth, values = {}, errors = [], turnstileSiteKey = null,
   );
 }
 
-function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null }) {
+function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, email = "" }) {
   const safeNext = validNextPath(next);
   const nextField = safeNext
     ? `<input type="hidden" name="next" value="${escapeHtml(safeNext)}">`
@@ -5346,20 +5594,27 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null })
     : "/register";
   const content = `
     <h1>Sign in</h1>
-    <p class="lede">Enter your email address and we will send you a sign-in
-      link. There is no password.</p>
+    <p class="lede">Enter your email address and password.</p>
     ${formErrorBlock(errors)}
     <form method="post" action="/sign-in" data-single-submit>
       ${nextField}
       <div class="form-field">
         <label class="form-label" for="sign-in-email">Email address</label>
         <input class="form-input" id="sign-in-email" name="email"
-          type="email" autocomplete="email" maxlength="254" required>
+          type="email" autocomplete="email" maxlength="254" required
+          value="${escapeHtml(email)}">
       </div>
+      ${passwordField({
+        id: "sign-in-password",
+        label: "Password",
+        autocomplete: "current-password",
+      })}
       ${turnstileWidget(turnstileSiteKey)}
       <div class="form-actions">
-        <button class="button-primary" type="submit">Email me a sign-in link</button>
+        <button class="button-primary" type="submit">Sign in</button>
       </div>
+      <p class="form-note">Forgot your password, or never set one?
+        <a href="/forgot-password${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}">Email me a set-password link</a>.</p>
       <p class="form-note">New to HONEYBADGER?
         <a href="${escapeHtml(registerHref)}">Create an account</a>.</p>
     </form>
@@ -5380,17 +5635,55 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null })
   );
 }
 
-// The one generic response for registration and sign-in requests. Identical
-// whether the email is new, existing, deleted, unknown or rate-limited, so
-// the endpoints cannot be used to enumerate accounts.
+function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next = null }) {
+  const safeNext = validNextPath(next);
+  const content = `
+    <h1>Set or reset your password</h1>
+    <p class="lede">Enter your email address and we will send you a
+      one-time link to set a new password. The link expires in
+      10 minutes.</p>
+    ${formErrorBlock(errors)}
+    <form method="post" action="/forgot-password" data-single-submit>
+      ${safeNext ? `<input type="hidden" name="next" value="${escapeHtml(safeNext)}">` : ""}
+      <div class="form-field">
+        <label class="form-label" for="forgot-email">Email address</label>
+        <input class="form-input" id="forgot-email" name="email"
+          type="email" autocomplete="email" maxlength="254" required>
+      </div>
+      ${turnstileWidget(turnstileSiteKey)}
+      <div class="form-actions">
+        <button class="button-primary" type="submit">Email me a set-password link</button>
+      </div>
+      <p class="form-note">Remember your password?
+        <a href="/sign-in">Sign in</a>.</p>
+    </form>
+  `;
+  return htmlResponse(
+    layout({
+      title: "Set or reset your password",
+      activePath: "/sign-in",
+      content,
+      auth,
+      turnstileSiteKey,
+    }),
+    errors.length ? 400 : 200,
+    turnstileSiteKey
+      ? { "Content-Security-Policy": turnstileContentSecurityPolicy() }
+      : {},
+  );
+}
+
+// The one generic response for set-password link requests. Identical
+// whether the email is existing, deleted, unknown or rate-limited, so
+// the endpoint cannot be used to enumerate accounts.
 function checkEmailPage(auth) {
   const content = `
     <h1>Check your email</h1>
     <p class="lede">If that email address can be used with HONEYBADGER, we
-      have sent it a sign-in link. The link expires in 10 minutes and can be
-      used once.</p>
+      have sent it a link to set a new password. The link expires in
+      10 minutes and can be used once.</p>
     <p class="form-note">Did not get it? Check your spam folder, then
-      <a href="/sign-in">request a new link</a>.</p>
+      <a href="/forgot-password">request a new link</a>.</p>
   `;
 
   return htmlResponse(
@@ -5398,42 +5691,60 @@ function checkEmailPage(auth) {
   );
 }
 
-function confirmPage(auth) {
+function confirmPage(auth, { errors = [], token = "", next = null } = {}) {
+  const safeNext = validNextPath(next);
   const content = `
-    <h1>Sign in to HONEYBADGER</h1>
-    <p class="lede">Press the button below to finish signing in. The link
-      expires 10 minutes after it was sent and can be used once.</p>
+    <h1>Set your password</h1>
+    <p class="lede">Choose a password for your HONEYBADGER account.
+      After this you sign in with your email address and password —
+      no more email links. The link expires 10 minutes after it was
+      sent and can be used once.</p>
+    ${formErrorBlock(errors)}
     <form id="confirm-form" method="post" action="/auth/confirm" data-single-submit>
-      <input type="hidden" id="confirm-token" name="token" value="">
-      <input type="hidden" id="confirm-next" name="next" value="">
+      <input type="hidden" id="confirm-token" name="token" value="${escapeHtml(token)}">
+      <input type="hidden" id="confirm-next" name="next" value="${escapeHtml(safeNext ?? "")}">
+      ${passwordField({
+        id: "set-password",
+        label: "New password",
+        autocomplete: "new-password",
+        hint: `At least ${PASSWORD_MIN_LENGTH} characters.`,
+      })}
+      ${passwordField({
+        id: "set-confirm-password",
+        label: "Type the password again",
+        autocomplete: "new-password",
+      })}
       <div class="form-actions">
-        <button class="button-primary" id="confirm-button" type="submit" disabled>
-          Sign in
+        <button class="button-primary" id="confirm-button" type="submit"${token ? "" : " disabled"}>
+          Set password and sign in
         </button>
       </div>
     </form>
     <p class="form-note" id="confirm-missing" hidden>
-      This page needs the full sign-in link from your email, with JavaScript
-      enabled. <a href="/sign-in">Request a new link</a> if yours has expired.
+      This page needs the full set-password link from your email, with
+      JavaScript enabled.
+      <a href="/forgot-password">Request a new link</a> if yours has expired.
     </p>
   `;
 
   return htmlResponse(
-    layout({ title: "Sign in", activePath: "/sign-in", content, auth }),
+    layout({ title: "Set your password", activePath: "/sign-in", content, auth }),
+    errors.length ? 400 : 200,
   );
 }
 
 // Expired, used, invalidated and unknown tokens are indistinguishable here.
 function confirmFailedPage(auth, status = 400) {
   const content = `
-    <h1>This sign-in link is not valid</h1>
-    <p class="lede">Sign-in links expire after 10 minutes and can be used
-      once. Request a new link and try again.</p>
-    <p><a class="button-primary" href="/sign-in">Request a new link</a></p>
+    <h1>This set-password link is not valid</h1>
+    <p class="lede">Set-password links expire after 10 minutes and can be
+      used once. Request a new link and try again, or sign in with your
+      email address and password.</p>
+    <p><a class="button-primary" href="/forgot-password">Request a new link</a></p>
   `;
 
   return htmlResponse(
-    layout({ title: "Sign-in link not valid", activePath: "/sign-in", content, auth }),
+    layout({ title: "Set-password link not valid", activePath: "/sign-in", content, auth }),
     status,
   );
 }
@@ -5971,6 +6282,8 @@ async function handleRegister(request, env, url, auth) {
     consent_opportunity_matching:
       form.get("consent_opportunity_matching") === "yes",
     consent_profile_analysis: form.get("consent_profile_analysis") === "yes",
+    password: String(form.get("password") ?? ""),
+    confirm_password: String(form.get("confirm_password") ?? ""),
   };
 
   const errors = [];
@@ -5981,6 +6294,7 @@ async function handleRegister(request, env, url, auth) {
   if (!validEmail(values.email)) {
     errors.push("Enter a valid email address.");
   }
+  errors.push(...passwordPolicyErrors(values.password, values.confirm_password));
   if (values.phone && !/^[+0-9 ()-]{3,32}$/.test(values.phone)) {
     errors.push("Enter a valid phone number, or leave it blank.");
   }
@@ -6042,15 +6356,16 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
     return checkEmailPage(auth);
   }
 
-  // Existing email: reveal nothing, create nothing, and behave exactly like
-  // a sign-in request. Consents are not added or changed here because the
-  // submitter has not proven they own the address. An attached profile
-  // photo is likewise discarded, never stored for an unproven email.
+  // Existing email: reveal nothing, create nothing, change no password,
+  // and behave exactly like a set-password request. Consents are not
+  // added or changed here because the submitter has not proven they
+  // own the address. An attached profile photo is likewise discarded,
+  // never stored for an unproven email.
   const existing = await findApplicantByEmail(env, values.email);
   if (existing) {
     if (!existing.deleted_at) {
       const applicantHash = await identifierHash(env, existing.id);
-      await issueSignInLink(
+      await issueSetPasswordLink(
         env,
         url,
         existing,
@@ -6069,6 +6384,7 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
   }
 
   const nowIso = new Date().toISOString();
+  const credentials = await hashPassword(values.password);
   let created;
   try {
     const rows = await sbInsert(env, "hb2_applicants", [
@@ -6079,17 +6395,18 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
         country_code: values.country_code || null,
         ai_consent_at: nowIso,
         ai_consent_version: CONSENT_VERSION,
+        ...credentials,
       },
     ]);
     created = Array.isArray(rows) && rows.length ? rows[0] : null;
   } catch (error) {
     if (error && error.code === "23505") {
       // Lost a registration race for this email: same generic path as an
-      // existing account, including the sign-in link.
+      // existing account, including the set-password link.
       const raced = await findApplicantByEmail(env, values.email);
       if (raced && !raced.deleted_at) {
         const applicantHash = await identifierHash(env, raced.id);
-        await issueSignInLink(
+        await issueSetPasswordLink(
           env,
           url,
           raced,
@@ -6165,16 +6482,32 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
     details: { result: "created", consents: consentTypes },
   });
   await emit(env, "applicant_registered", { applicant_id: created.id });
-  await issueSignInLink(
-    env,
-    url,
-    created,
-    { ipHash, emailHash, applicantHash },
-    next,
-  );
-  return checkEmailPage(auth);
+  // Stage 53: registration sets the password directly and signs the
+  // applicant in at once (30-day session). No email link is needed.
+  try {
+    const rawSession = await createApplicantSession(env, created.id, ipHash);
+    await audit(env, {
+      actorType: "applicant",
+      actorHash: applicantHash,
+      action: "login_succeeded",
+      targetType: "applicant",
+      targetHash: emailHash,
+      ipHash,
+      details: { method: "password", via: "registration" },
+    });
+    return redirectResponse(next ?? "/account", 303, {
+      "Set-Cookie": sessionCookieHeader(rawSession),
+    });
+  } catch (error) {
+    console.error("registration session failed", error && error.status);
+    return redirectResponse("/sign-in", 303);
+  }
 }
 
+// Stage 53 password sign-in. One generic error for unknown email, no
+// password set, wrong password and rate limiting, with a dummy PBKDF2
+// derivation on the no-credential paths (verifyPassword), so the
+// endpoint cannot enumerate accounts by response or timing.
 async function handleSignInRequest(request, env, url, auth) {
   if (!originAllowed(request, url)) return forbiddenPage(auth);
   const form = await readForm(request);
@@ -6188,29 +6521,128 @@ async function handleSignInRequest(request, env, url, auth) {
       turnstileSiteKey,
     });
   }
+  const next = validNextPath(form.get("next"));
+  const email = normalizeEmail(form.get("email"));
+  const password = String(form.get("password") ?? "");
   if (!(await turnstileOk(env, request, form))) {
     return signInPage({
       auth,
       errors: ["The verification check failed. Please try again."],
       turnstileSiteKey,
-      next: validNextPath(form.get("next")),
+      next,
+      email,
     });
   }
 
-  const next = validNextPath(form.get("next"));
-  const email = normalizeEmail(form.get("email"));
-  const ipHash = await identifierHash(env, clientIp(request));
-  const emailHash = await identifierHash(env, email);
+  const genericFailure = async (reason, ipHash, emailHash) => {
+    await audit(env, {
+      action: "login_failed",
+      targetType: "applicant",
+      targetHash: emailHash,
+      ipHash,
+      details: { reason, method: "password" },
+    });
+    return signInPage({
+      auth,
+      errors: [
+        "That email address and password do not match an account. " +
+          "Check them and try again, or use the set-password link " +
+          "below if you have not set a password yet.",
+      ],
+      turnstileSiteKey,
+      next,
+      email,
+    });
+  };
 
-  // From here the response is always the identical generic page, whatever
-  // happens: unknown email, deleted account, rate limit, database or email
-  // failure. Only the audit trail (hashed identifiers) records the outcome.
+  let ipHash = null;
+  let emailHash = null;
   try {
+    ipHash = await identifierHash(env, clientIp(request));
+    emailHash = await identifierHash(env, email);
     const emailLimited = await rateLimitExceeded(env, "login_email", emailHash);
     const ipLimited = await rateLimitExceeded(env, "login_ip", ipHash);
     if (emailLimited || ipLimited) {
+      await verifyPassword(password, null, null);
+      return genericFailure("rate_limited", ipHash, emailHash);
+    }
+
+    const credentials = validEmail(email)
+      ? await findApplicantCredentials(env, email)
+      : null;
+    const usable =
+      credentials && !credentials.deleted_at ? credentials : null;
+    const passwordOk = await verifyPassword(
+      password,
+      usable ? usable.password_hash : null,
+      usable ? usable.password_salt : null,
+    );
+    if (!usable || !passwordOk) {
+      return genericFailure(
+        usable ? "wrong_password" : "no_account_or_no_password",
+        ipHash,
+        emailHash,
+      );
+    }
+
+    const rawSession = await createApplicantSession(env, usable.id, ipHash);
+    const applicantHash = await identifierHash(env, usable.id).catch(
+      () => null,
+    );
+    await audit(env, {
+      actorType: "applicant",
+      actorHash: applicantHash,
+      action: "login_succeeded",
+      targetType: "applicant",
+      targetHash: emailHash,
+      ipHash,
+      details: { method: "password" },
+    });
+    return redirectResponse(next ?? "/account", 303, {
+      "Set-Cookie": sessionCookieHeader(rawSession),
+    });
+  } catch (error) {
+    console.error("password sign-in failed", error && error.status);
+    return genericFailure("error", ipHash, emailHash);
+  }
+}
+
+// Forgot / first set: email a one-time set-password link. Always the
+// identical generic page (unknown, deleted, rate-limited, failures).
+async function handleForgotPasswordRequest(request, env, url, auth) {
+  if (!originAllowed(request, url)) return forbiddenPage(auth);
+  const form = await readForm(request);
+  const turnstileSiteKey = env.TURNSTILE_SITE_KEY
+    ? String(env.TURNSTILE_SITE_KEY)
+    : null;
+  if (!form) {
+    return forgotPasswordPage({
+      auth,
+      errors: ["The form could not be read. Please try again."],
+      turnstileSiteKey,
+    });
+  }
+  if (!(await turnstileOk(env, request, form))) {
+    return forgotPasswordPage({
+      auth,
+      errors: ["The verification check failed. Please try again."],
+      turnstileSiteKey,
+    });
+  }
+
+  const email = normalizeEmail(form.get("email"));
+  const ipHash = await identifierHash(env, clientIp(request)).catch(
+    () => null,
+  );
+  const emailHash = await identifierHash(env, email).catch(() => null);
+
+  try {
+    if (!ipHash || !emailHash) throw new UpstreamError(0, "not_configured");
+    const emailLimited = await rateLimitExceeded(env, "password_reset_email", emailHash);
+    const ipLimited = await rateLimitExceeded(env, "password_reset_ip", ipHash);
+    if (emailLimited || ipLimited) {
       await audit(env, {
-        action: "sign_in_requested",
+        action: "set_password_requested",
         targetType: "applicant",
         targetHash: emailHash,
         ipHash,
@@ -6224,17 +6656,17 @@ async function handleSignInRequest(request, env, url, auth) {
       : null;
     if (applicant && !applicant.deleted_at) {
       const applicantHash = await identifierHash(env, applicant.id);
-      await issueSignInLink(
+      await issueSetPasswordLink(
         env,
         url,
         applicant,
         { ipHash, emailHash, applicantHash },
-        next,
+        validNextPath(form.get("next")),
       );
       await audit(env, {
         actorType: "applicant",
         actorHash: applicantHash,
-        action: "sign_in_requested",
+        action: "set_password_requested",
         targetType: "applicant",
         targetHash: emailHash,
         ipHash,
@@ -6242,7 +6674,7 @@ async function handleSignInRequest(request, env, url, auth) {
       });
     } else {
       await audit(env, {
-        action: "sign_in_requested",
+        action: "set_password_requested",
         targetType: "applicant",
         targetHash: emailHash,
         ipHash,
@@ -6250,20 +6682,33 @@ async function handleSignInRequest(request, env, url, auth) {
       });
     }
   } catch (error) {
-    console.error("sign-in request failed", error && error.status);
+    console.error("set-password request failed", error && error.status);
   }
   return checkEmailPage(auth);
 }
 
+// Set-password POST: token + new password. Password policy is checked
+// BEFORE the token is consumed, so a weak/mismatched password never
+// burns the one-time link. On success every existing session is
+// revoked and a fresh 30-day session is issued.
 async function handleConfirm(request, env, url, auth) {
   if (!originAllowed(request, url)) return confirmFailedPage(auth, 403);
   const form = await readForm(request);
   const rawToken = form ? String(form.get("token") ?? "").trim() : "";
+  const next = form ? validNextPath(form.get("next")) : null;
   const ipHash = await identifierHash(env, clientIp(request)).catch(() => null);
+
+  const policyErrors = passwordPolicyErrors(
+    form ? form.get("password") : "",
+    form ? form.get("confirm_password") : "",
+  );
+  if (policyErrors.length) {
+    return confirmPage(auth, { errors: policyErrors, token: rawToken, next });
+  }
 
   if (!rawToken || rawToken.length > 200) {
     await audit(env, {
-      action: "login_failed",
+      action: "password_set_failed",
       ipHash,
       details: { reason: "missing_token" },
     });
@@ -6272,7 +6717,7 @@ async function handleConfirm(request, env, url, auth) {
 
   if (ipHash && (await rateLimitExceeded(env, "confirm_ip", ipHash))) {
     await audit(env, {
-      action: "login_failed",
+      action: "password_set_failed",
       ipHash,
       details: { reason: "rate_limited" },
     });
@@ -6297,7 +6742,7 @@ async function handleConfirm(request, env, url, auth) {
     )
   ) {
     await audit(env, {
-      action: "login_failed",
+      action: "password_set_failed",
       ipHash,
       details: { reason: "invalid_or_expired" },
     });
@@ -6307,33 +6752,42 @@ async function handleConfirm(request, env, url, auth) {
   const applicant = await findApplicantById(env, applicantId).catch(() => null);
   if (!applicant || applicant.deleted_at) {
     await audit(env, {
-      action: "login_failed",
+      action: "password_set_failed",
       ipHash,
       details: { reason: "account_unavailable" },
     });
     return confirmFailedPage(auth);
   }
 
-  const rawSession = randomToken();
-  const sessionHash = await sha256Hex(rawSession);
-  const now = new Date();
   try {
-    await sbInsert(env, "hb2_applicant_sessions", [
-      {
-        applicant_id: applicant.id,
-        session_hash: sessionHash,
-        expires_at: new Date(
-          now.getTime() + SESSION_MAX_AGE_SECONDS * 1000,
-        ).toISOString(),
-        last_seen_at: now.toISOString(),
-        ip_hash: ipHash,
-      },
-    ]);
+    const credentials = await hashPassword(String(form.get("password")));
+    await sbUpdate(
+      env,
+      "hb2_applicants",
+      new URLSearchParams({ id: `eq.${applicant.id}` }),
+      { ...credentials, updated_at: new Date().toISOString() },
+    );
+    // A reset must end sessions an attacker may hold.
+    await sbUpdate(
+      env,
+      "hb2_applicant_sessions",
+      new URLSearchParams({
+        applicant_id: `eq.${applicant.id}`,
+        revoked_at: "is.null",
+      }),
+      { revoked_at: new Date().toISOString() },
+    );
   } catch (error) {
-    // The token is consumed but no session exists: generic failure page,
-    // the applicant requests a fresh link. Never a JSON 500.
-    console.error("session create failed", error && error.status);
+    console.error("password set failed", error && error.status);
     return confirmFailedPage(auth);
+  }
+
+  let rawSession;
+  try {
+    rawSession = await createApplicantSession(env, applicant.id, ipHash);
+  } catch (error) {
+    console.error("session create failed", error && error.status);
+    return redirectResponse("/sign-in", 303);
   }
 
   const applicantHash = await identifierHash(env, applicant.id).catch(
@@ -6345,16 +6799,21 @@ async function handleConfirm(request, env, url, auth) {
   await audit(env, {
     actorType: "applicant",
     actorHash: applicantHash,
-    action: "login_succeeded",
+    action: "password_set",
     targetType: "applicant",
     targetHash: emailHash,
     ipHash,
   });
+  await audit(env, {
+    actorType: "applicant",
+    actorHash: applicantHash,
+    action: "login_succeeded",
+    targetType: "applicant",
+    targetHash: emailHash,
+    ipHash,
+    details: { method: "password", via: "set_password_link" },
+  });
 
-  // Return to the validated same-site path the applicant came from (for
-  // example an opportunity page), else the account page. Re-validated
-  // here; the fragment value is never trusted as-is.
-  const next = form ? validNextPath(form.get("next")) : null;
   return redirectResponse(next ?? "/account", 303, {
     "Set-Cookie": sessionCookieHeader(rawSession),
   });
@@ -9889,14 +10348,16 @@ function adminCsrfField(admin) {
 }
 
 // ---------------------------------------------------------------------------
-// Stage 5: admin sign-in (table-backed single-use tokens, REVIEW-003)
+// Stage 5 admin auth; Stage 53: email + password sign-in. The
+// table-backed single-use token (REVIEW-003) now exists ONLY to set
+// the first admin password or reset a forgotten one.
 // ---------------------------------------------------------------------------
 
-// Issue an admin sign-in token: invalidate the admin's older unused
-// links, store only the new token's digest, return the raw token for
-// the email fragment. Database failures throw to the caller, which
+// Issue an admin set-password token: invalidate older unused links,
+// store only the new token's digest, return the raw token for the
+// email fragment. Database failures throw to the caller, which
 // audits and still answers with the generic page.
-async function issueAdminSignInToken(env, adminRow, ipHash) {
+async function issueAdminSetPasswordToken(env, adminRow, ipHash) {
   const rawToken = randomToken();
   const tokenHash = await sha256Hex(rawToken);
   const now = new Date();
@@ -9915,7 +10376,7 @@ async function issueAdminSignInToken(env, adminRow, ipHash) {
     {
       email_normalized: adminRow.email_normalized,
       token_hash: tokenHash,
-      purpose: "admin_sign_in",
+      purpose: "admin_set_password",
       expires_at: new Date(
         now.getTime() + ADMIN_LINK_TTL_SECONDS * 1000,
       ).toISOString(),
@@ -9925,11 +10386,11 @@ async function issueAdminSignInToken(env, adminRow, ipHash) {
   return rawToken;
 }
 
-// Consume an admin sign-in token atomically via RPC. The database
-// re-checks expiry, single-use, invalidation and that the allowlist
-// row is still active. Returns the admin email or null; every failure
-// mode is indistinguishable to the caller.
-async function verifyAdminSignInToken(env, token) {
+// Consume an admin set-password token atomically via RPC. The
+// database re-checks purpose, expiry, single-use, invalidation and
+// that the allowlist row is still active. Returns the admin email
+// or null; every failure mode is indistinguishable to the caller.
+async function verifyAdminSetPasswordToken(env, token) {
   try {
     const tokenHash = await sha256Hex(String(token ?? ""));
     const email = await sbRpc(env, "hb2_consume_admin_login_token", {
@@ -9967,6 +10428,45 @@ async function findAdminByEmail(env, email) {
     limit: "1",
   });
   return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+
+// Stage 53: admin credentials selected only on auth paths. While
+// REVIEW-009 is absent, return null and password sign-in fails
+// closed with the generic error.
+async function findAdminCredentials(env, email) {
+  try {
+    const rows = await sbSelect(
+      env,
+      "hb2_admin_allowlist",
+      new URLSearchParams({
+        select: "id,email_normalized,is_active,password_hash,password_salt",
+        email_normalized: `eq.${email}`,
+        limit: "1",
+      }),
+    );
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
+  } catch (error) {
+    if (isMissingColumnError(error)) return null;
+    throw error;
+  }
+}
+
+async function createAdminSession(env, adminId, ipHash) {
+  const rawSession = randomToken();
+  const sessionHash = await sha256Hex(rawSession);
+  const now = new Date();
+  await sbInsert(env, "hb2_admin_sessions", [
+    {
+      admin_id: adminId,
+      session_hash: sessionHash,
+      expires_at: new Date(
+        now.getTime() + ADMIN_SESSION_MAX_AGE_SECONDS * 1000,
+      ).toISOString(),
+      last_seen_at: now.toISOString(),
+      ip_hash: ipHash,
+    },
+  ]);
+  return rawSession;
 }
 
 function adminSessionCookieHeader(rawToken) {
@@ -10073,27 +10573,34 @@ async function loadAdminAuth(request, env, ctx) {
   }
 }
 
-function adminSignInPage({ admin, errors = [], turnstileSiteKey = null }) {
+function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = "" }) {
   const already = admin
     ? `<div class="notice"><p>You are already signed in as admin.
         <a href="/admin">Go to the admin overview</a>.</p></div>`
     : "";
   const content = `
     <h1>Admin sign in</h1>
-    <p class="lede">Enter the allowlisted admin email address and we will
-      send a sign-in link. There is no password.</p>
+    <p class="lede">Enter the admin email address and password.</p>
     ${already}
     ${formErrorBlock(errors)}
     <form method="post" action="/admin/sign-in" data-single-submit>
       <div class="form-field">
         <label class="form-label" for="admin-sign-in-email">Email address</label>
         <input class="form-input" id="admin-sign-in-email" name="email"
-          type="email" autocomplete="email" maxlength="254" required>
+          type="email" autocomplete="email" maxlength="254" required
+          value="${escapeHtml(email)}">
       </div>
+      ${passwordField({
+        id: "admin-sign-in-password",
+        label: "Password",
+        autocomplete: "current-password",
+      })}
       ${turnstileWidget(turnstileSiteKey)}
       <div class="form-actions">
-        <button class="button-primary" type="submit">Email me a sign-in link</button>
+        <button class="button-primary" type="submit">Sign in</button>
       </div>
+      <p class="form-note">First time, or forgot the admin password?
+        <a href="/admin/forgot-password">Email me a set-password link</a>.</p>
     </form>
   `;
   return adminHtmlResponse(
@@ -10111,16 +10618,53 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null }) {
   );
 }
 
-// The one generic response for admin sign-in requests: identical whether
-// the email is allowlisted, inactive, unknown, rate-limited or the email
-// failed, so the endpoint cannot enumerate admins.
+function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }) {
+  const content = `
+    <h1>Set or reset the admin password</h1>
+    <p class="lede">Enter the admin email address and we will send a
+      one-time link to set a new password. The link expires in
+      10 minutes.</p>
+    ${formErrorBlock(errors)}
+    <form method="post" action="/admin/forgot-password" data-single-submit>
+      <div class="form-field">
+        <label class="form-label" for="admin-forgot-email">Email address</label>
+        <input class="form-input" id="admin-forgot-email" name="email"
+          type="email" autocomplete="email" maxlength="254" required>
+      </div>
+      ${turnstileWidget(turnstileSiteKey)}
+      <div class="form-actions">
+        <button class="button-primary" type="submit">Email me a set-password link</button>
+      </div>
+      <p class="form-note">Remember the password?
+        <a href="/admin/sign-in">Sign in</a>.</p>
+    </form>
+  `;
+  return adminHtmlResponse(
+    adminLayout({
+      title: "Set or reset the admin password",
+      activePath: "/admin/sign-in",
+      content,
+      admin,
+      turnstileSiteKey,
+    }),
+    errors.length ? 400 : 200,
+    turnstileSiteKey
+      ? { "Content-Security-Policy": turnstileContentSecurityPolicy() }
+      : {},
+  );
+}
+
+// The one generic response for admin set-password requests: identical
+// whether the email is allowlisted, inactive, unknown, rate-limited
+// or the email failed, so the endpoint cannot enumerate admins.
 function adminCheckEmailPage(admin) {
   const content = `
     <h1>Check your email</h1>
     <p class="lede">If that email address is an active HONEYBADGER admin,
-      we have sent it a sign-in link. The link expires in 10 minutes.</p>
+      we have sent it a link to set a new password. The link expires
+      in 10 minutes.</p>
     <p class="form-note">Did not get it? Check your spam folder, then
-      <a href="/admin/sign-in">request a new link</a>.</p>
+      <a href="/admin/forgot-password">request a new link</a>.</p>
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -10132,6 +10676,9 @@ function adminCheckEmailPage(admin) {
   );
 }
 
+// Stage 53 admin password sign-in: one generic error for unknown,
+// inactive, no-password-set, wrong-password and rate-limited, with
+// dummy PBKDF2 work on no-credential paths.
 async function handleAdminSignInRequest(request, env, url, admin) {
   if (!originAllowed(request, url)) return adminForbiddenPage(admin);
   const form = await readForm(request);
@@ -10145,8 +10692,107 @@ async function handleAdminSignInRequest(request, env, url, admin) {
       turnstileSiteKey,
     });
   }
+  const email = normalizeEmail(form.get("email"));
+  const password = String(form.get("password") ?? "");
   if (!(await turnstileOk(env, request, form))) {
     return adminSignInPage({
+      admin,
+      errors: ["The verification check failed. Please try again."],
+      turnstileSiteKey,
+      email,
+    });
+  }
+
+  const genericFailure = async (reason, ipHash, emailHash) => {
+    await audit(env, {
+      actorType: "admin",
+      action: "admin_login_failed",
+      targetType: "admin",
+      targetHash: emailHash,
+      ipHash,
+      details: { reason, method: "password" },
+    });
+    return adminSignInPage({
+      admin,
+      errors: [
+        "That email address and password do not match the admin " +
+          "account. Check them and try again, or use the " +
+          "set-password link below if no password is set yet.",
+      ],
+      turnstileSiteKey,
+      email,
+    });
+  };
+
+  let ipHash = null;
+  let emailHash = null;
+  try {
+    ipHash = await identifierHash(env, clientIp(request));
+    emailHash = await identifierHash(env, email);
+    const emailLimited = await rateLimitExceeded(
+      env, "admin_login_email", emailHash,
+    );
+    const ipLimited = await rateLimitExceeded(env, "admin_login_ip", ipHash);
+    if (emailLimited || ipLimited) {
+      await verifyPassword(password, null, null);
+      return genericFailure("rate_limited", ipHash, emailHash);
+    }
+
+    const credentials = validEmail(email)
+      ? await findAdminCredentials(env, email)
+      : null;
+    const usable =
+      credentials && credentials.is_active ? credentials : null;
+    const passwordOk = await verifyPassword(
+      password,
+      usable ? usable.password_hash : null,
+      usable ? usable.password_salt : null,
+    );
+    if (!usable || !passwordOk) {
+      return genericFailure(
+        usable ? "wrong_password" : "no_admin_or_no_password",
+        ipHash,
+        emailHash,
+      );
+    }
+
+    const rawSession = await createAdminSession(env, usable.id, ipHash);
+    const adminHash = await identifierHash(env, usable.id).catch(() => null);
+    await audit(env, {
+      actorType: "admin",
+      actorHash: adminHash,
+      action: "admin_login_succeeded",
+      targetType: "admin",
+      targetHash: emailHash,
+      ipHash,
+      details: { method: "password" },
+    });
+    return adminRedirect("/admin", 303, {
+      "Set-Cookie": adminSessionCookieHeader(rawSession),
+    });
+  } catch (error) {
+    console.error("admin password sign-in failed", error && error.status);
+    return genericFailure("error", ipHash, emailHash);
+  }
+}
+
+// Admin forgot / first set: email a one-time set-password link.
+// Always the identical generic page.
+async function handleAdminForgotPasswordRequest(request, env, url, admin) {
+  if (!originAllowed(request, url)) return adminForbiddenPage(admin);
+  const form = await readForm(request);
+  const turnstileSiteKey = env.TURNSTILE_SITE_KEY
+    ? String(env.TURNSTILE_SITE_KEY)
+    : null;
+  if (!form) {
+    return adminForgotPasswordPage({
+      admin,
+      errors: ["The form could not be read. Please try again."],
+      turnstileSiteKey,
+    });
+  }
+  if (!(await turnstileOk(env, request, form))) {
+    return adminForgotPasswordPage({
       admin,
       errors: ["The verification check failed. Please try again."],
       turnstileSiteKey,
@@ -10159,20 +10805,16 @@ async function handleAdminSignInRequest(request, env, url, admin) {
   );
   const emailHash = await identifierHash(env, email).catch(() => null);
 
-  // From here the response is always the identical generic page. Only the
-  // audit trail (hashed identifiers) records the outcome.
   try {
     if (!ipHash || !emailHash) throw new UpstreamError(0, "not_configured");
     const emailLimited = await rateLimitExceeded(
-      env,
-      "admin_login_email",
-      emailHash,
+      env, "admin_password_reset_email", emailHash,
     );
-    const ipLimited = await rateLimitExceeded(env, "admin_login_ip", ipHash);
+    const ipLimited = await rateLimitExceeded(env, "admin_password_reset_ip", ipHash);
     if (emailLimited || ipLimited) {
       await audit(env, {
         actorType: "admin",
-        action: "admin_sign_in_requested",
+        action: "admin_set_password_requested",
         targetType: "admin",
         targetHash: emailHash,
         ipHash,
@@ -10189,43 +10831,47 @@ async function handleAdminSignInRequest(request, env, url, admin) {
         () => null,
       );
       try {
-        const token = await issueAdminSignInToken(env, adminRow, ipHash);
+        const token = await issueAdminSetPasswordToken(env, adminRow, ipHash);
         const link = `${url.origin}/admin/auth/confirm#token=${token}`;
         const text = [
           "Hello,",
           "",
-          "Use this link to sign in to HONEYBADGER admin:",
+          "Use this link to set your HONEYBADGER admin password:",
           "",
           link,
           "",
-          "The link expires in 10 minutes and can be used once.",
-          "If you did not request it, you can ignore this email.",
+          "The link expires in 10 minutes and can be used once. After",
+          "that, you sign in with your email address and password.",
+          "If you did not request it, you can ignore this email; the",
+          "admin password stays unchanged.",
           "",
           "HONEYBADGER",
         ].join("\n");
         const html = emailHtml({
           paragraphs: [
             "Hello,",
-            "Use this link to sign in to HONEYBADGER admin:",
+            "Use this link to set your HONEYBADGER admin password:",
           ],
           after: [
             "The link expires in 10 minutes and can be used once. " +
-              "If you did not request it, you can ignore this email.",
+              "After that, you sign in with your email address and " +
+              "password. If you did not request it, you can ignore " +
+              "this email; the admin password stays unchanged.",
             "HONEYBADGER",
           ],
-          buttonLabel: "Sign in to HONEYBADGER admin",
+          buttonLabel: "Set my admin password",
           buttonUrl: link,
         });
         await sendEmail(env, {
           to: adminRow.email_normalized,
-          subject: "Your HONEYBADGER admin sign-in link",
+          subject: "Set your HONEYBADGER admin password",
           text,
           html,
         });
         await audit(env, {
           actorType: "admin",
           actorHash: adminHash,
-          action: "admin_sign_in_link_sent",
+          action: "admin_set_password_link_sent",
           targetType: "admin",
           targetHash: emailHash,
           ipHash,
@@ -10234,7 +10880,7 @@ async function handleAdminSignInRequest(request, env, url, admin) {
         await audit(env, {
           actorType: "admin",
           actorHash: adminHash,
-          action: "admin_sign_in_email_failed",
+          action: "admin_set_password_email_failed",
           targetType: "admin",
           targetHash: emailHash,
           ipHash,
@@ -10244,7 +10890,7 @@ async function handleAdminSignInRequest(request, env, url, admin) {
       await audit(env, {
         actorType: "admin",
         actorHash: adminHash,
-        action: "admin_sign_in_requested",
+        action: "admin_set_password_requested",
         targetType: "admin",
         targetHash: emailHash,
         ipHash,
@@ -10253,7 +10899,7 @@ async function handleAdminSignInRequest(request, env, url, admin) {
     } else {
       await audit(env, {
         actorType: "admin",
-        action: "admin_sign_in_requested",
+        action: "admin_set_password_requested",
         targetType: "admin",
         targetHash: emailHash,
         ipHash,
@@ -10261,37 +10907,53 @@ async function handleAdminSignInRequest(request, env, url, admin) {
       });
     }
   } catch (error) {
-    console.error("admin sign-in request failed", error && error.status);
+    console.error("admin set-password request failed", error && error.status);
   }
   return adminCheckEmailPage(admin);
 }
 
-function adminConfirmPage(admin) {
+function adminConfirmPage(admin, { errors = [], token = "" } = {}) {
   const content = `
-    <h1>Sign in to HONEYBADGER admin</h1>
-    <p class="lede">Press the button below to finish signing in. The link
-      expires 10 minutes after it was sent.</p>
+    <h1>Set the admin password</h1>
+    <p class="lede">Choose the HONEYBADGER admin password. After this
+      you sign in with your email address and password — no more
+      email links. The link expires 10 minutes after it was sent and
+      can be used once.</p>
+    ${formErrorBlock(errors)}
     <form id="confirm-form" method="post" action="/admin/auth/confirm" data-single-submit>
-      <input type="hidden" id="confirm-token" name="token" value="">
+      <input type="hidden" id="confirm-token" name="token" value="${escapeHtml(token)}">
+      ${passwordField({
+        id: "admin-set-password",
+        label: "New admin password",
+        autocomplete: "new-password",
+        hint: `At least ${PASSWORD_MIN_LENGTH} characters.`,
+      })}
+      ${passwordField({
+        id: "admin-set-confirm-password",
+        label: "Type the password again",
+        autocomplete: "new-password",
+      })}
       <div class="form-actions">
-        <button class="button-primary" id="confirm-button" type="submit" disabled>
-          Sign in
+        <button class="button-primary" id="confirm-button" type="submit"${token ? "" : " disabled"}>
+          Set password and sign in
         </button>
       </div>
     </form>
     <p class="form-note" id="confirm-missing" hidden>
-      This page needs the full sign-in link from your email, with JavaScript
-      enabled. <a href="/admin/sign-in">Request a new link</a> if yours has
+      This page needs the full set-password link from your email, with
+      JavaScript enabled.
+      <a href="/admin/forgot-password">Request a new link</a> if yours has
       expired.
     </p>
   `;
   return adminHtmlResponse(
     adminLayout({
-      title: "Admin sign in",
+      title: "Set the admin password",
       activePath: "/admin/sign-in",
       content,
       admin,
     }),
+    errors.length ? 400 : 200,
   );
 }
 
@@ -10299,14 +10961,15 @@ function adminConfirmPage(admin) {
 // indistinguishable here.
 function adminConfirmFailedPage(admin, status = 400) {
   const content = `
-    <h1>This sign-in link is not valid</h1>
-    <p class="lede">Admin sign-in links expire after 10 minutes. Request a
-      new link and try again.</p>
-    <p><a class="button-primary" href="/admin/sign-in">Request a new link</a></p>
+    <h1>This set-password link is not valid</h1>
+    <p class="lede">Admin set-password links expire after 10 minutes.
+      Request a new link and try again, or sign in with your email
+      address and password.</p>
+    <p><a class="button-primary" href="/admin/forgot-password">Request a new link</a></p>
   `;
   return adminHtmlResponse(
     adminLayout({
-      title: "Sign-in link not valid",
+      title: "Set-password link not valid",
       activePath: "/admin/sign-in",
       content,
       admin,
@@ -10315,6 +10978,9 @@ function adminConfirmFailedPage(admin, status = 400) {
   );
 }
 
+// Admin set-password POST: policy checked before token consumption;
+// on success all admin sessions are revoked and a fresh 30-day
+// session is issued.
 async function handleAdminConfirm(request, env, url, admin) {
   if (!originAllowed(request, url)) {
     return adminConfirmFailedPage(admin, 403);
@@ -10325,10 +10991,18 @@ async function handleAdminConfirm(request, env, url, admin) {
     () => null,
   );
 
+  const policyErrors = passwordPolicyErrors(
+    form ? form.get("password") : "",
+    form ? form.get("confirm_password") : "",
+  );
+  if (policyErrors.length) {
+    return adminConfirmPage(admin, { errors: policyErrors, token: rawToken });
+  }
+
   const fail = async (reason) => {
     await audit(env, {
       actorType: "admin",
-      action: "admin_login_failed",
+      action: "admin_password_set_failed",
       ipHash,
       details: { reason },
     });
@@ -10340,10 +11014,7 @@ async function handleAdminConfirm(request, env, url, admin) {
     return fail("rate_limited");
   }
 
-  // Atomic single-use consume; the database re-checks the allowlist
-  // is still active. The Worker re-checks the row below (defense in
-  // depth, and the session needs the admin id).
-  const email = await verifyAdminSignInToken(env, rawToken);
+  const email = await verifyAdminSetPasswordToken(env, rawToken);
   if (!email) return fail("invalid_or_expired");
 
   let adminRow = null;
@@ -10356,28 +11027,45 @@ async function handleAdminConfirm(request, env, url, admin) {
   if (!adminRow || !adminRow.is_active) return fail("inactive_or_unknown");
 
   const emailHash = await identifierHash(env, email).catch(() => null);
-
-  const rawSession = randomToken();
-  const sessionHash = await sha256Hex(rawSession);
-  const now = new Date();
   try {
-    await sbInsert(env, "hb2_admin_sessions", [
-      {
-        admin_id: adminRow.id,
-        session_hash: sessionHash,
-        expires_at: new Date(
-          now.getTime() + ADMIN_SESSION_MAX_AGE_SECONDS * 1000,
-        ).toISOString(),
-        last_seen_at: now.toISOString(),
-        ip_hash: ipHash,
-      },
-    ]);
+    const credentials = await hashPassword(String(form.get("password")));
+    await sbUpdate(
+      env,
+      "hb2_admin_allowlist",
+      new URLSearchParams({ id: `eq.${adminRow.id}` }),
+      { ...credentials, updated_at: new Date().toISOString() },
+    );
+    await sbUpdate(
+      env,
+      "hb2_admin_sessions",
+      new URLSearchParams({
+        admin_id: `eq.${adminRow.id}`,
+        revoked_at: "is.null",
+      }),
+      { revoked_at: new Date().toISOString() },
+    );
+  } catch (error) {
+    console.error("admin password set failed", error && error.status);
+    return fail("password_set_failed");
+  }
+
+  let rawSession;
+  try {
+    rawSession = await createAdminSession(env, adminRow.id, ipHash);
   } catch (error) {
     console.error("admin session create failed", error && error.status);
-    return fail("session_failed");
+    return adminRedirect("/admin/sign-in", 303);
   }
 
   const adminHash = await identifierHash(env, adminRow.id).catch(() => null);
+  await audit(env, {
+    actorType: "admin",
+    actorHash: adminHash,
+    action: "admin_password_set",
+    targetType: "admin",
+    targetHash: emailHash,
+    ipHash,
+  });
   await audit(env, {
     actorType: "admin",
     actorHash: adminHash,
@@ -10385,6 +11073,7 @@ async function handleAdminConfirm(request, env, url, admin) {
     targetType: "admin",
     targetHash: emailHash,
     ipHash,
+    details: { method: "password", via: "set_password_link" },
   });
 
   return adminRedirect("/admin", 303, {
@@ -16334,8 +17023,15 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
     }
     return adminMethodNotAllowed(admin);
   }
+  if (path === "/admin/forgot-password") {
+    if (isRead) return adminForgotPasswordPage({ admin, turnstileSiteKey });
+    if (method === "POST") {
+      return handleAdminForgotPasswordRequest(request, env, url, admin);
+    }
+    return adminMethodNotAllowed(admin);
+  }
   if (path === "/admin/auth/confirm") {
-    // GET only renders the confirmation page; it never consumes anything.
+    // GET only renders the set-password page; it never consumes anything.
     if (isRead) return adminConfirmPage(admin);
     if (method === "POST") return handleAdminConfirm(request, env, url, admin);
     return adminMethodNotAllowed(admin);
@@ -24088,12 +24784,13 @@ const INFO_PAGES = {
         records. Audit records store hashed identifiers, not your raw
         email address.</li>
     </ul>
-    <h2 class="section-heading">Sign-in without a password</h2>
-    <p>HONEYBADGER has no passwords. You sign in with a single-use link
-      sent to your email address; the link expires after 10 minutes and
-      only works when you press the sign-in button on the confirmation
-      page. We store only a hash of each link and session, never the
-      usable token itself.</p>
+    <h2 class="section-heading">Your password</h2>
+    <p>You sign in with your email address and a password you choose.
+      We never store your password itself — only a salted, one-way
+      hash of it. A one-time email link is used only to set your first
+      password or reset a forgotten one; it expires after 10 minutes
+      and can be used once. Sessions are likewise stored only as
+      hashes, never as usable tokens.</p>
     <h2 class="section-heading">How we use your information</h2>
     <ul>
       <li>To show you opportunities and match them to your profile, if
@@ -24103,7 +24800,7 @@ const INFO_PAGES = {
       <li>To send an application to an organisation only after you
         approve that specific application, or under full automation you
         have explicitly authorised yourself.</li>
-      <li>To send you sign-in links and service emails, and to keep the
+      <li>To send you password set/reset links and service emails, and to keep the
         service secure.</li>
     </ul>
     <h2 class="section-heading">AI processing</h2>
@@ -24138,7 +24835,7 @@ const INFO_PAGES = {
       remember your light or dark theme choice. We do not use
       advertising or tracking cookies.</p>
     <h2 class="section-heading">Retention</h2>
-    <p>Expired sign-in links and sessions are cleaned up automatically.
+    <p>Expired set-password links and sessions are cleaned up automatically.
       Your account, documents, applications and consent records are kept
       while your account exists, so your history stays available to
       you.</p>
@@ -24168,8 +24865,9 @@ const INFO_PAGES = {
     <h2 class="section-heading">Who can use HONEYBADGER</h2>
     <p>You must provide accurate information about yourself and keep it
       up to date. You are responsible for activity under your account,
-      so keep access to your email address secure — anyone with your
-      sign-in link can sign in as you until the link expires.</p>
+      so keep your password and access to your email address secure —
+      anyone with your password, or with a set-password link before
+      it expires, can sign in as you.</p>
     <h2 class="section-heading">Your approval before anything is sent</h2>
     <p>HONEYBADGER will never submit an application or contact an
       organisation in your name without your approval. In review-first
@@ -24429,8 +25127,15 @@ async function handleRequest(request, env, ctx) {
     }
     return methodNotAllowed();
   }
+  if (path === "/forgot-password") {
+    if (isRead) return forgotPasswordPage({ auth, turnstileSiteKey, next: url.searchParams.get("next") });
+    if (method === "POST") {
+      return handleForgotPasswordRequest(request, env, url, auth);
+    }
+    return methodNotAllowed();
+  }
   if (path === "/auth/confirm") {
-    // GET only renders the confirmation page; it never consumes the token.
+    // GET only renders the set-password page; it never consumes the token.
     if (isRead) return confirmPage(auth);
     if (method === "POST") return handleConfirm(request, env, url, auth);
     return methodNotAllowed();

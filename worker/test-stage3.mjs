@@ -53,7 +53,7 @@ function applyDefaults(table, row) {
     out.deleted_at = out.deleted_at ?? null;
   }
   if (table === "hb2_login_tokens") {
-    out.purpose = out.purpose ?? "sign_in";
+    out.purpose = out.purpose ?? "set_password";
     out.expires_at =
       out.expires_at ?? new Date(Date.now() + 10 * 60 * 1000).toISOString();
     out.consumed_at = out.consumed_at ?? null;
@@ -199,6 +199,7 @@ async function mockFetch(input, init = {}) {
       );
       if (
         !token ||
+        token.purpose !== "set_password" ||
         token.consumed_at !== null ||
         token.invalidated_at !== null ||
         !(token.expires_at > nowIso())
@@ -669,16 +670,16 @@ async function main() {
       !JSON.stringify(db.hb2_audit_logs).includes("seeker@example.invalid") &&
       !JSON.stringify(db.hb2_audit_logs).includes("Nurse Officer"));
 
-  // 8. Return path through the sign-in link.
+  // 8. Return path through the set-password link (Stage 53).
   const emailsBefore = sentEmails.length;
-  r = await call(env, "/sign-in", {
+  r = await call(env, "/forgot-password", {
     headers: IP(7),
     form: {
       email: "seeker@example.invalid",
       next: `/opportunity/${oppScholarship.id}`,
     },
   });
-  check("next: sign-in generic page", r.text.includes("Check your email"));
+  check("next: forgot-password generic page", r.text.includes("Check your email"));
   const linkEmail = sentEmails[emailsBefore];
   check("next: email link carries return path in fragment",
     Boolean(linkEmail) &&
@@ -688,7 +689,7 @@ async function main() {
   const rawToken = linkEmail.textContent.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
   r = await call(env, "/auth/confirm", {
     headers: IP(7),
-    form: { token: rawToken, next: `/opportunity/${oppScholarship.id}` },
+    form: { token: rawToken, next: `/opportunity/${oppScholarship.id}`, password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", },
   });
   check("next: confirm redirects to return path",
     r.response.status === 303 &&
@@ -696,7 +697,7 @@ async function main() {
 
   // Evil return paths are dropped at issue and at confirm.
   const emailsBefore2 = sentEmails.length;
-  await call(env, "/sign-in", {
+  await call(env, "/forgot-password", {
     headers: IP(8),
     form: { email: "seeker@example.invalid", next: "https://evil.example/phish" },
   });
@@ -706,7 +707,7 @@ async function main() {
   const rawToken2 = evilEmail.textContent.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
   r = await call(env, "/auth/confirm", {
     headers: IP(8),
-    form: { token: rawToken2, next: "//evil.example/phish" },
+    form: { token: rawToken2, next: "//evil.example/phish", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", },
   });
   check("next: protocol-relative path rejected, falls back to /account",
     r.response.status === 303 &&
@@ -714,7 +715,7 @@ async function main() {
 
   // 9. Health.
   r = await call(env, "/health", { headers: IP(9) });
-  check("health: stage 52", r.text.includes('"stage":52'));
+  check("health: stage 53", r.text.includes('"stage":53'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

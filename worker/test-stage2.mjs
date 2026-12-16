@@ -57,7 +57,7 @@ function applyDefaults(table, row) {
     out.ip_hash = out.ip_hash ?? null;
   }
   if (table === "hb2_login_tokens") {
-    out.purpose = out.purpose ?? "sign_in";
+    out.purpose = out.purpose ?? "set_password";
     out.expires_at =
       out.expires_at ?? new Date(Date.now() + 10 * 60 * 1000).toISOString();
     out.consumed_at = out.consumed_at ?? null;
@@ -165,6 +165,7 @@ async function mockFetch(input, init = {}) {
       );
       if (
         !token ||
+        token.purpose !== "set_password" ||
         token.consumed_at !== null ||
         token.invalidated_at !== null ||
         !(token.expires_at > nowIso())
@@ -290,20 +291,40 @@ const IP = (n) => ({ "cf-connecting-ip": `203.0.113.${n}` });
 async function main() {
   const env = { ...BASE_ENV };
 
-  // 1. Register a new applicant with all consents.
-  let r = await call(env, "/register", {
+  // Stage 53: password login. Registration sets the password directly
+  // and signs in at once; email links only set/reset a password.
+  const PW1 = "Synthetic-Password-One-53";
+  const PW2 = "Synthetic-Password-Two-53";
+
+  // Generic check-email body (forgot-password, unknown email).
+  let r = await call(env, "/forgot-password", {
+    headers: IP(90),
+    form: { email: "ghost@example.invalid" },
+  });
+  const genericRegisterBody = r.text;
+  check("forgot unknown: generic check-email page, no email",
+    r.response.status === 200 && r.text.includes("Check your email") &&
+      sentEmails.length === 0);
+
+  // 1. Register a new applicant with all consents + password.
+  r = await call(env, "/register", {
     headers: IP(1),
     form: {
       full_name: "Synthetic Applicant One",
       email: "  One@Example.Invalid ",
       phone: "+232 00 000 000",
       country_code: "sl",
+      password: PW1,
+      confirm_password: PW1,
       consent_ai_processing: "yes",
       consent_opportunity_matching: "yes",
       consent_profile_analysis: "yes",
     },
   });
-  check("register new: 200 generic page", r.response.status === 200 && r.text.includes("Check your email"));
+  check("register new: 303 to /account, signed in at once",
+    r.response.status === 303 &&
+      r.response.headers.get("location") === "/account" &&
+      (r.response.headers.get("set-cookie") ?? "").includes("hb_session="));
   const applicant1 = db.hb2_applicants.find(
     (a) => a.email_normalized === "one@example.invalid",
   );
@@ -321,49 +342,55 @@ async function main() {
     consents1.length === 3 &&
       consents1.every((c) => c.consent_version === "2026-12-13.1"),
   );
-  check("register new: sign-in email sent", sentEmails.length === 1 && sentEmails[0].to[0].email === "one@example.invalid");
-  const rawToken1 = tokenFromEmail(sentEmails[0]);
-  check("register new: email carries fragment link + 10 minutes",
-    Boolean(rawToken1) &&
-      sentEmails[0].textContent.includes("/auth/confirm#token=") &&
-      sentEmails[0].textContent.includes("expires in 10 minutes"));
-  const tokenRow1 = db.hb2_login_tokens.find(
-    (t) => t.applicant_id === applicant1?.id,
-  );
-  check(
-    "register new: token stored hash-only",
-    tokenRow1?.token_hash === (await sha256Hex(rawToken1)) &&
-      !JSON.stringify(db.hb2_login_tokens).includes(rawToken1),
-  );
-  const genericRegisterBody = r.text;
+  check("register new: no email link sent (password set directly)",
+    sentEmails.length === 0 && db.hb2_login_tokens.length === 0);
+  check("register new: password stored as salted PBKDF2 hash only",
+    /^pbkdf2-sha256\$210000\$[0-9a-f]{64}$/.test(applicant1?.password_hash ?? "") &&
+      /^[0-9a-f]{32}$/.test(applicant1?.password_salt ?? "") &&
+      Boolean(applicant1?.password_updated_at) &&
+      !JSON.stringify(db.hb2_applicants).includes(PW1));
+  const hashAfterRegister = applicant1.password_hash;
 
-  // 2. Register the same email again: generic, no duplicate, fresh link,
-  //    previous link invalidated.
+  // 2. Register the same email again: generic, no duplicate, password
+  //    unchanged, set-password link emailed instead.
   r = await call(env, "/register", {
     headers: IP(2),
     form: {
       full_name: "Someone Else",
       email: "one@example.invalid",
+      password: PW2,
+      confirm_password: PW2,
       consent_ai_processing: "yes",
     },
   });
   check("register existing: identical generic response", r.response.status === 200 && r.text === genericRegisterBody);
   check(
-    "register existing: still one applicant row",
-    db.hb2_applicants.filter((a) => a.email_normalized === "one@example.invalid").length === 1,
+    "register existing: still one applicant row, password unchanged",
+    db.hb2_applicants.filter((a) => a.email_normalized === "one@example.invalid").length === 1 &&
+      applicant1.password_hash === hashAfterRegister,
   );
-  check("register existing: new link emailed", sentEmails.length === 2);
+  check("register existing: set-password link emailed", sentEmails.length === 1 &&
+    sentEmails[0].textContent.includes("/auth/confirm#token=") &&
+    sentEmails[0].textContent.includes("set your HONEYBADGER password"));
+  const rawToken2 = tokenFromEmail(sentEmails[0]);
+  const tokenRow1 = db.hb2_login_tokens.find(
+    (t) => t.applicant_id === applicant1?.id,
+  );
   check(
-    "register existing: previous token invalidated",
-    db.hb2_login_tokens.find((t) => t.id === tokenRow1.id)?.invalidated_at !== null,
+    "register existing: token purpose set_password, hash-only",
+    tokenRow1?.purpose === "set_password" &&
+      tokenRow1?.token_hash === (await sha256Hex(rawToken2)) &&
+      !JSON.stringify(db.hb2_login_tokens).includes(rawToken2),
   );
-  const rawToken2 = tokenFromEmail(sentEmails[1]);
 
   // 3. Register without ai_processing consent: rejected, nothing created.
   const emailsBefore = sentEmails.length;
   r = await call(env, "/register", {
     headers: IP(3),
-    form: { full_name: "No Consent", email: "noconsent@example.invalid" },
+    form: {
+      full_name: "No Consent", email: "noconsent@example.invalid",
+      password: PW1, confirm_password: PW1,
+    },
   });
   check("register without ai consent: 400 with error", r.response.status === 400 && r.text.includes("consent is required"));
   check(
@@ -378,50 +405,69 @@ async function main() {
     form: {
       full_name: "Bad Email",
       email: "not-an-email",
+      password: PW1, confirm_password: PW1,
       consent_ai_processing: "yes",
     },
   });
   check("register invalid email: 400", r.response.status === 400);
 
-  // 5. Sign-in for unknown email: identical generic response, no email.
-  r = await call(env, "/sign-in", {
+  // 5. Password sign-in: unknown email and wrong password are the
+  //    identical generic failure (modulo the typed email echoed back).
+  const unknownSignIn = await call(env, "/sign-in", {
     headers: IP(5),
-    form: { email: "ghost@example.invalid" },
+    form: { email: "ghost@example.invalid", password: PW1 },
   });
-  check("sign-in unknown: identical generic response", r.response.status === 200 && r.text === genericRegisterBody);
-  check("sign-in unknown: no email sent", sentEmails.length === emailsBefore);
+  const wrongSignIn = await call(env, "/sign-in", {
+    headers: IP(5),
+    form: { email: "one@example.invalid", password: "Wrong-Password-53" },
+  });
+  check("sign-in unknown vs wrong password: identical generic failure",
+    unknownSignIn.response.status === 400 &&
+      wrongSignIn.response.status === 400 &&
+      unknownSignIn.text.replaceAll("ghost@example.invalid", "E") ===
+        wrongSignIn.text.replaceAll("one@example.invalid", "E") &&
+      sentEmails.length === emailsBefore);
 
-  // 6. Sign-in for known email: token issued, older unused invalidated.
+  // 6. Password sign-in with the correct password: session + redirect.
   r = await call(env, "/sign-in", {
     headers: IP(6),
-    form: { email: "one@example.invalid" },
+    form: { email: "one@example.invalid", password: PW1 },
   });
-  check("sign-in known: identical generic response", r.response.status === 200 && r.text === genericRegisterBody);
-  check("sign-in known: email sent", sentEmails.length === emailsBefore + 1);
-  const rawToken3 = tokenFromEmail(sentEmails[sentEmails.length - 1]);
-  const liveTokens = db.hb2_login_tokens.filter(
-    (t) =>
-      t.applicant_id === applicant1.id &&
-      t.consumed_at === null &&
-      t.invalidated_at === null,
+  check("sign-in correct password: 303 to /account",
+    r.response.status === 303 &&
+      r.response.headers.get("location") === "/account");
+  const signInCookie = r.response.headers.get("set-cookie") ?? "";
+  check(
+    "sign-in correct password: hardened 30-day session cookie",
+    signInCookie.includes("hb_session=") &&
+      signInCookie.includes("HttpOnly") &&
+      signInCookie.includes("Secure") &&
+      signInCookie.includes("SameSite=Lax") &&
+      signInCookie.includes("Max-Age=2592000"),
   );
-  check("sign-in known: exactly one live token, hash-only",
-    liveTokens.length === 1 &&
-      liveTokens[0].token_hash === (await sha256Hex(rawToken3)));
 
-  // 7. Opening the confirm page must not consume the token.
+  // 7. Opening the set-password page must not consume the token.
   r = await call(env, "/auth/confirm", { headers: IP(7) });
-  check("confirm GET: 200 page with disabled button",
-    r.response.status === 200 && r.text.includes('id="confirm-button"'));
+  check("confirm GET: 200 set-password page with disabled button",
+    r.response.status === 200 && r.text.includes('id="confirm-button"') &&
+      r.text.includes("Set your password"));
   check(
     "confirm GET: token still unconsumed",
-    db.hb2_login_tokens.find((t) => t.id === liveTokens[0].id)?.consumed_at === null,
+    db.hb2_login_tokens.find((t) => t.id === tokenRow1.id)?.consumed_at === null,
   );
 
-  // 8. Confirm with the valid token: session cookie + redirect + verified.
+  // 8. Weak password does not burn the token; valid set-password POST
+  //    changes the password, revokes old sessions, signs in.
   r = await call(env, "/auth/confirm", {
     headers: IP(8),
-    form: { token: rawToken3 },
+    form: { token: rawToken2, password: "short", confirm_password: "short" },
+  });
+  check("confirm weak password: 400, token unburned",
+    r.response.status === 400 &&
+      db.hb2_login_tokens.find((t) => t.id === tokenRow1.id)?.consumed_at === null);
+  r = await call(env, "/auth/confirm", {
+    headers: IP(8),
+    form: { token: rawToken2, password: PW2, confirm_password: PW2 },
   });
   const setCookie = r.response.headers.get("set-cookie") ?? "";
   check("confirm valid: 303 to /account", r.response.status === 303 && r.response.headers.get("location") === "/account");
@@ -436,23 +482,28 @@ async function main() {
   const cookieValue = setCookie.match(/hb_session=([A-Za-z0-9_-]+)/)?.[1];
   const sessionRow = db.hb2_applicant_sessions[db.hb2_applicant_sessions.length - 1];
   check(
-    "confirm valid: session stored hash-only",
-    sessionRow?.session_hash === (await sha256Hex(cookieValue)),
+    "confirm valid: session stored hash-only, older sessions revoked",
+    sessionRow?.session_hash === (await sha256Hex(cookieValue)) &&
+      db.hb2_applicant_sessions
+        .filter((row) => row.id !== sessionRow.id)
+        .every((row) => row.revoked_at !== null),
   );
   check(
-    "confirm valid: email_verified_at set by RPC",
-    Boolean(db.hb2_applicants.find((a) => a.id === applicant1.id)?.email_verified_at),
+    "confirm valid: password changed + email_verified_at set by RPC",
+    applicant1.password_hash !== hashAfterRegister &&
+      Boolean(db.hb2_applicants.find((a) => a.id === applicant1.id)?.email_verified_at),
   );
   check(
-    "confirm valid: login_succeeded audited",
-    db.hb2_audit_logs.some((a) => a.action === "login_succeeded"),
+    "confirm valid: password_set + login_succeeded audited",
+    db.hb2_audit_logs.some((a) => a.action === "password_set") &&
+      db.hb2_audit_logs.some((a) => a.action === "login_succeeded"),
   );
 
   // 9. Reusing the same token fails; no second session.
   const sessionsBefore = db.hb2_applicant_sessions.length;
   r = await call(env, "/auth/confirm", {
     headers: IP(9),
-    form: { token: rawToken3 },
+    form: { token: rawToken2, password: PW1, confirm_password: PW1 },
   });
   check("confirm reuse: 400 generic failure", r.response.status === 400 && r.text.includes("not valid"));
   check("confirm reuse: no new session", db.hb2_applicant_sessions.length === sessionsBefore);
@@ -463,7 +514,7 @@ async function main() {
     id: crypto.randomUUID(),
     applicant_id: applicant1.id,
     token_hash: await sha256Hex(expiredRaw),
-    purpose: "sign_in",
+    purpose: "set_password",
     created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
     expires_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
     consumed_at: null,
@@ -472,7 +523,7 @@ async function main() {
   });
   r = await call(env, "/auth/confirm", {
     headers: IP(10),
-    form: { token: expiredRaw },
+    form: { token: expiredRaw, password: PW1, confirm_password: PW1 },
   });
   check("confirm expired: 400 generic failure", r.response.status === 400);
 
@@ -522,27 +573,28 @@ async function main() {
   });
   check("account after logout: redirect to /sign-in", r.response.status === 302);
 
-  // 13. Rate limit: 5 sign-in emails per email per hour, 6th blocked
-  //     silently with the same generic response.
+  // 13. Rate limit: 5 set-password emails per email per hour, 6th
+  //     blocked silently with the same generic response.
   await call(env, "/register", {
     headers: IP(20),
     form: {
       full_name: "Rate Limit Tester",
       email: "ratelimit@example.invalid",
+      password: PW1, confirm_password: PW1,
       consent_ai_processing: "yes",
     },
   });
   const emailsAtStart = sentEmails.length;
   let lastBody = "";
   for (let i = 0; i < 5; i += 1) {
-    r = await call(env, "/sign-in", {
+    r = await call(env, "/forgot-password", {
       headers: IP(21),
       form: { email: "ratelimit@example.invalid" },
     });
     lastBody = r.text;
   }
-  check("rate limit: 5 sign-in links sent", sentEmails.length === emailsAtStart + 5);
-  r = await call(env, "/sign-in", {
+  check("rate limit: 5 set-password links sent", sentEmails.length === emailsAtStart + 5);
+  r = await call(env, "/forgot-password", {
     headers: IP(21),
     form: { email: "ratelimit@example.invalid" },
   });
@@ -553,7 +605,7 @@ async function main() {
 
   // 14. Origin check rejects cross-origin POSTs.
   const emailsBeforeOrigin = sentEmails.length;
-  r = await call(env, "/sign-in", {
+  r = await call(env, "/forgot-password", {
     headers: { ...IP(30), Origin: "https://evil.example" },
     form: { email: "one@example.invalid" },
   });
@@ -579,28 +631,28 @@ async function main() {
   turnstileShouldPass = false;
   r = await call(tsEnv, "/sign-in", {
     headers: IP(31),
-    form: { email: "one@example.invalid", "cf-turnstile-response": "bad" },
+    form: { email: "one@example.invalid", password: PW2, "cf-turnstile-response": "bad" },
   });
   check("turnstile: invalid token rejected", r.response.status === 400);
   turnstileShouldPass = true;
   const emailsBeforeTs = sentEmails.length;
   r = await call(tsEnv, "/sign-in", {
     headers: IP(31),
-    form: { email: "one@example.invalid", "cf-turnstile-response": "good" },
+    form: { email: "one@example.invalid", password: PW2, "cf-turnstile-response": "good" },
   });
-  check("turnstile: valid token proceeds",
-    r.response.status === 200 && sentEmails.length === emailsBeforeTs + 1);
+  check("turnstile: valid token proceeds to password sign-in",
+    r.response.status === 303 && sentEmails.length === emailsBeforeTs);
 
   // 16. Brevo failure does not change the generic response.
   brevoShouldFail = true;
-  r = await call(env, "/sign-in", {
+  r = await call(env, "/forgot-password", {
     headers: IP(40),
     form: { email: "one@example.invalid" },
   });
   check("brevo failure: identical generic response",
     r.response.status === 200 && r.text === genericRegisterBody);
-  check("brevo failure: audited as sign_in_email_failed",
-    db.hb2_audit_logs.some((a) => a.action === "sign_in_email_failed"));
+  check("brevo failure: audited as set_password_email_failed",
+    db.hb2_audit_logs.some((a) => a.action === "set_password_email_failed"));
   brevoShouldFail = false;
 
   // 17. Audit hygiene: no raw emails anywhere in audit rows; hashes are
@@ -628,7 +680,7 @@ async function main() {
 
   // 19. Health reports the current build stage (updated in Stage 4).
   r = await call(env, "/health", { headers: IP(51) });
-  check("health: stage 52", r.text.includes('"stage":52'));
+  check("health: stage 53", r.text.includes('"stage":53'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

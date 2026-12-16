@@ -675,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 52", r.text.includes('"stage":52'));
+check("health: stage 53", r.text.includes('"stage":53'));
 
 // Stage 32: no footer anywhere on applicant pages.
 for (const path of ["/", "/search", "/register", "/sign-in"]) {
@@ -759,7 +759,7 @@ check("css: simple footer class only",
   !css.includes(".admin-footer") && !css.includes(".footer-"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v52-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v53-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);
