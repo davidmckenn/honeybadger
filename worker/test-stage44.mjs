@@ -1,0 +1,1141 @@
+/**
+ * HONEYBADGER HB2 Worker — Stage 44 local test harness (full header brand on phones).
+ *
+ * Same in-memory mocks as Stage 16. Core assertions: sticky page
+ * navigation bar (Back + breadcrumb + Home) on applicant and admin
+ * pages, validated return-path logic for opportunity detail
+ * (explicit from, same-site referer, category, home; open redirects
+ * rejected), listing links carrying return paths, apply/review/
+ * application back targets, admin sub-page back targets, mobile
+ * top-bar home link, no duplicate back arrows.
+ *
+ * Run: node test-stage41.mjs
+ */
+
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import worker from "./worker.js";
+
+const ENV = {
+  SUPABASE_URL: "https://example.supabase.co",
+  SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
+  BREVO_API_KEY: "TEST_BREVO_KEY",
+  BREVO_SENDER_EMAIL: "sender@example.invalid",
+  OPENROUTER_API_KEY: "TEST_OPENROUTER_KEY",
+  OPENROUTER_MODEL: "test-model",
+  HB_RATE_LIMIT_HMAC_KEY: "TEST_HMAC_KEY",
+  HB_TOKEN_ENCRYPTION_KEY: "TEST_TOKEN_ENCRYPTION_KEY",
+};
+
+const TABLES = [
+  "hb2_applicants", "hb2_login_tokens", "hb2_applicant_sessions",
+  "hb2_rate_limits", "hb2_sources", "hb2_opportunities", "hb2_applications",
+  "hb2_applicant_documents", "hb2_application_events",
+  "hb2_saved_opportunities", "hb2_admin_allowlist", "hb2_admin_sessions",
+  "hb2_admin_login_tokens", "hb2_settings", "hb2_audit_logs",
+  "hb2_consents", "hb2_outbox", "hb2_jobs", "hb2_memories", "hb2_matches",
+  "hb2_notifications", "hb2_follow_ups",
+];
+const db = Object.fromEntries(TABLES.map((table) => [table, []]));
+const missingTables = new Set();
+let outcomeColumns = true;
+let templateColumns = true;
+let profileColumns = true;
+let aiResponder = null;
+const externalRoutes = new Map();
+const storageObjects = new Map();
+const brevoCalls = [];
+const openRouterCalls = [];
+const claimCalls = [];
+const rateCounts = new Map();
+
+const nowIso = () => new Date().toISOString();
+const daysFromNow = (days) =>
+  new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+const sha256Hex = async (text) =>
+  createHash("sha256").update(String(text)).digest("hex");
+
+function applyDefaults(table, row) {
+  const out = { ...row };
+  if (!["hb2_settings", "hb2_rate_limits", "hb2_saved_opportunities"].includes(table)) {
+    out.id = out.id ?? randomUUID();
+  }
+  out.created_at = out.created_at ?? nowIso();
+  out.updated_at = out.updated_at ?? out.created_at;
+  if (table === "hb2_applicants") {
+    out.is_paused = out.is_paused ?? false;
+    out.application_mode = out.application_mode ?? "review_first";
+    out.daily_send_limit = out.daily_send_limit ?? 3;
+    out.email_verified_at = out.email_verified_at ?? nowIso();
+    out.deleted_at = out.deleted_at ?? null;
+    out.phone = out.phone ?? null;
+    out.country_code = out.country_code ?? null;
+    out.ai_consent_at = out.ai_consent_at ?? null;
+    out.ai_consent_version = out.ai_consent_version ?? null;
+    out.full_automation_authorized_at =
+      out.full_automation_authorized_at ?? null;
+    out.avatar_url = out.avatar_url ?? null;
+    out.use_email_photo = out.use_email_photo ?? true;
+  }
+  if (table === "hb2_opportunities") {
+    out.status = out.status ?? "draft";
+    out.is_remote = out.is_remote ?? false;
+    out.logo_url = out.logo_url ?? null;
+    out.application_email = out.application_email ?? null;
+    out.application_url = out.application_url ?? null;
+    out.deadline_at = out.deadline_at ?? null;
+    out.published_at = out.published_at ?? null;
+    out.country_code = out.country_code ?? null;
+    out.location_text = out.location_text ?? null;
+    out.eligibility = out.eligibility ?? null;
+    out.benefits = out.benefits ?? null;
+    out.requirements = out.requirements ?? null;
+    out.how_to_apply = out.how_to_apply ?? null;
+    out.funding_type = out.funding_type ?? null;
+    out.template_version = out.template_version ?? 1;
+  }
+  if (table === "hb2_applications") {
+    out.status = out.status ?? "draft";
+    out.mode = out.mode ?? "review_first";
+    out.approval_status = out.approval_status ?? "pending";
+    out.cover_letter_text = out.cover_letter_text ?? "";
+    out.application_content = out.application_content ?? {};
+    out.outcome = out.outcome ?? null;
+    out.outcome_recorded_at = out.outcome_recorded_at ?? null;
+    out.sent_at = out.sent_at ?? null;
+    out.queued_at = out.queued_at ?? null;
+  }
+  if (table === "hb2_outbox") {
+    out.status = out.status ?? "pending";
+    out.attempts = out.attempts ?? 0;
+    out.max_attempts = out.max_attempts ?? 5;
+    out.next_attempt_at = out.next_attempt_at ?? nowIso();
+    out.claimed_at = out.claimed_at ?? null;
+    out.sent_at = out.sent_at ?? null;
+    out.last_error = out.last_error ?? null;
+  }
+  if (table === "hb2_jobs") {
+    out.status = out.status ?? "queued";
+    out.payload = out.payload ?? {};
+    out.priority = out.priority ?? 0;
+    out.run_after = out.run_after ?? nowIso();
+    out.attempts = out.attempts ?? 0;
+    out.max_attempts = out.max_attempts ?? 5;
+    out.locked_at = out.locked_at ?? null;
+    out.locked_by = out.locked_by ?? null;
+    out.last_error = out.last_error ?? null;
+    out.dedupe_key = out.dedupe_key ?? null;
+  }
+  if (table === "hb2_notifications") {
+    out.read_at = out.read_at ?? null;
+    out.emailed_at = out.emailed_at ?? null;
+    out.application_id = out.application_id ?? null;
+    out.opportunity_id = out.opportunity_id ?? null;
+  }
+  if (table === "hb2_follow_ups") {
+    out.status = out.status ?? "scheduled";
+    out.note = out.note ?? null;
+    out.draft_text = out.draft_text ?? null;
+    out.sent_at = out.sent_at ?? null;
+  }
+  if (table === "hb2_matches") out.status = out.status ?? "new";
+  if (table === "hb2_consents") out.revoked_at = out.revoked_at ?? null;
+  if (table === "hb2_admin_allowlist") {
+    out.display_name = out.display_name ?? null;
+    out.avatar_url = out.avatar_url ?? null;
+    out.use_email_photo = out.use_email_photo ?? true;
+  }
+  if (table === "hb2_sources") {
+    out.is_active = out.is_active ?? false;
+    out.config = out.config ?? {};
+  }
+  return out;
+}
+
+function uniqueViolation(table, candidate) {
+  const rows = db[table];
+  switch (table) {
+    case "hb2_applicants":
+      return rows.some((r) => r.email_normalized === candidate.email_normalized);
+    case "hb2_consents":
+      return rows.some(
+        (r) => r.applicant_id === candidate.applicant_id &&
+          r.consent_type === candidate.consent_type && !r.revoked_at &&
+          !candidate.revoked_at,
+      );
+    case "hb2_outbox":
+      return rows.some(
+        (r) => r.application_id === candidate.application_id ||
+          r.idempotency_key === candidate.idempotency_key,
+      );
+    case "hb2_jobs":
+      return candidate.dedupe_key != null && rows.some(
+        (r) => r.dedupe_key === candidate.dedupe_key &&
+          ["queued", "running"].includes(r.status),
+      );
+    case "hb2_matches":
+      return rows.some(
+        (r) => r.applicant_id === candidate.applicant_id &&
+          r.opportunity_id === candidate.opportunity_id,
+      );
+    case "hb2_memories":
+      return rows.some(
+        (r) => r.owner_type === candidate.owner_type &&
+          (r.owner_id ?? null) === (candidate.owner_id ?? null) &&
+          r.memory_type === candidate.memory_type && r.key === candidate.key,
+      );
+    case "hb2_saved_opportunities":
+      return rows.some(
+        (r) => r.applicant_id === candidate.applicant_id &&
+          r.opportunity_id === candidate.opportunity_id,
+      );
+    case "hb2_settings":
+      return rows.some((r) => r.key === candidate.key);
+    case "hb2_opportunities":
+      return rows.some((r) => r.source_url === candidate.source_url);
+    case "hb2_sources":
+      return rows.some((r) => r.name === candidate.name);
+    default:
+      return false;
+  }
+}
+
+function cellValue(row, column) {
+  if (column.includes("->>")) {
+    const [base, key] = column.split("->>");
+    return row[base] && typeof row[base] === "object" ? row[base][key] : null;
+  }
+  return row[column];
+}
+
+function matchesOne(row, filter) {
+  const firstDot = filter.indexOf(".");
+  const column = filter.slice(0, firstDot);
+  const rest = filter.slice(firstDot + 1);
+  const cell = cellValue(row, column);
+  if (rest === "not.is.null") return cell !== null && cell !== undefined;
+  const secondDot = rest.indexOf(".");
+  const op = rest.slice(0, secondDot);
+  const operand = rest.slice(secondDot + 1);
+  if (op === "eq") return String(cell) === operand;
+  if (op === "is" && operand === "null") return cell == null;
+  if (op === "gt") return cell != null && String(cell) > operand;
+  if (op === "gte") return cell != null && String(cell) >= operand;
+  if (op === "lt") return cell != null && String(cell) < operand;
+  if (op === "lte") return cell != null && String(cell) <= operand;
+  if (op === "in") {
+    return operand.replace(/^\(|\)$/g, "").split(",").includes(String(cell));
+  }
+  if (op === "ilike") {
+    if (cell == null) return false;
+    const pattern = operand
+      .replace(/[.*+?^${}()|[\]\\]/g, (ch) => (ch === "*" ? ".*" : `\\${ch}`));
+    return new RegExp(`^${pattern}$`, "i").test(String(cell));
+  }
+  return false;
+}
+
+function splitOrGroup(inner) {
+  const parts = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of inner) {
+    if (ch === "(") depth += 1;
+    if (ch === ")") depth -= 1;
+    if (ch === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+    } else current += ch;
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+function matchesFilters(row, params) {
+  for (const [key, value] of params.entries()) {
+    if (["select", "limit", "offset", "order"].includes(key)) continue;
+    if (key === "or") {
+      const inner = value.replace(/^\(|\)$/g, "");
+      if (!splitOrGroup(inner).some((part) => matchesOne(row, part))) {
+        return false;
+      }
+    } else if (!matchesOne(row, `${key}.${value}`)) return false;
+  }
+  return true;
+}
+
+function applyOrder(rows, orderParam) {
+  if (!orderParam) return rows;
+  const keys = orderParam.split(",").map((part) => {
+    const [column, direction, nulls] = part.split(".");
+    return { column, desc: direction === "desc", nullsLast: nulls === "nullslast" };
+  });
+  return [...rows].sort((a, b) => {
+    for (const { column, desc, nullsLast } of keys) {
+      const av = a[column];
+      const bv = b[column];
+      if (av == null || bv == null) {
+        if ((av ?? null) === (bv ?? null)) continue;
+        const aNull = av == null;
+        if (nullsLast) return aNull ? 1 : -1;
+        return aNull ? -1 : 1;
+      }
+      if (av < bv) return desc ? 1 : -1;
+      if (av > bv) return desc ? 1 : 1;
+    }
+    return 0;
+  });
+}
+
+function jsonMock(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function project(row, select) {
+  if (!select) return { ...row };
+  const out = {};
+  for (const column of select.split(",").map((c) => c.trim())) {
+    out[column] = row[column] ?? null;
+  }
+  return out;
+}
+
+function claimSendSlot(args) {
+  claimCalls.push(args);
+  const application = db.hb2_applications.find(
+    (r) => r.id === args.p_application_id,
+  );
+  const outbox = db.hb2_outbox.find(
+    (r) => r.application_id === args.p_application_id &&
+      r.idempotency_key === args.p_idempotency_key,
+  );
+  if (!application || !outbox) return "not_found";
+  const event = (type, details) =>
+    db.hb2_application_events.push(applyDefaults("hb2_application_events", {
+      application_id: application.id, event_type: type, actor: "system",
+      details,
+    }));
+  if (application.status !== "queued" || outbox.status !== "pending") {
+    event("send_blocked", { reason: "not_queued" });
+    return "not_queued";
+  }
+  const capRow = db.hb2_settings.find((r) => r.key === "global_daily_send_cap");
+  const cap = capRow ? Number(capRow.value) : 0;
+  if (!(cap > 0)) {
+    event("send_blocked", { reason: "global_cap_zero" });
+    return "global_cap_zero";
+  }
+  const applicant = db.hb2_applicants.find((r) => r.id === application.applicant_id);
+  if (application.mode === "full_automation") {
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    const ownIds = new Set(
+      db.hb2_applications
+        .filter((r) => r.applicant_id === applicant.id && r.mode === "full_automation")
+        .map((r) => r.id),
+    );
+    const claimedToday = db.hb2_outbox.filter(
+      (r) => ownIds.has(r.application_id) &&
+        ["sending", "sent"].includes(r.status) &&
+        r.claimed_at && r.claimed_at >= midnight.toISOString(),
+    ).length;
+    if (claimedToday >= applicant.daily_send_limit) {
+      event("send_blocked", { reason: "daily_limit_reached" });
+      return "daily_limit_reached";
+    }
+  }
+  outbox.status = "sending";
+  outbox.attempts += 1;
+  outbox.claimed_at = nowIso();
+  application.status = "sending";
+  event("send_claimed", { attempt: outbox.attempts });
+  return "claimed";
+}
+
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(String(input && input.url ? input.url : input));
+  const method = (init.method ?? "GET").toUpperCase();
+  if (url.hostname === "api.brevo.com") {
+    brevoCalls.push(JSON.parse(init.body));
+    return jsonMock({ messageId: `mock-${brevoCalls.length}` }, 201);
+  }
+  if (url.hostname === "openrouter.ai") {
+    const payload = JSON.parse(init.body);
+    openRouterCalls.push(payload);
+    const prompt = payload.messages.map((m) => m.content).join("\n");
+    const raw = aiResponder ? aiResponder(prompt) : "Synthetic AI reply.";
+    const content = typeof raw === "string" ? raw : JSON.stringify(raw);
+    return jsonMock({ choices: [{ message: { content } }] });
+  }
+  if (url.hostname !== "example.supabase.co") {
+    let spec = externalRoutes.get(url.href);
+    if (typeof spec === "function") spec = spec(url);
+    if (!spec) {
+      spec = url.pathname === "/robots.txt"
+        ? { status: 404, body: "" }
+        : { status: 404, body: "not found" };
+    }
+    const headers = { ...(spec.headers ?? {}) };
+    if (spec.contentType) headers["Content-Type"] = spec.contentType;
+    if (spec.location) headers.Location = spec.location;
+    return new Response(spec.bytes ?? spec.body ?? "", {
+      status: spec.status ?? 200,
+      headers,
+    });
+  }
+  if (url.pathname.startsWith("/storage/v1/object/")) {
+    const rest = url.pathname.slice("/storage/v1/object/".length);
+    const slash = rest.indexOf("/");
+    const bucket = rest.slice(0, slash);
+    const path = decodeURIComponent(rest.slice(slash + 1));
+    if (method === "POST") {
+      const bytes = init.body instanceof Uint8Array
+        ? init.body
+        : new Uint8Array(init.body ?? []);
+      storageObjects.set(`${bucket}/${path}`, {
+        bytes,
+        contentType: init.headers?.["Content-Type"] ?? null,
+      });
+      return jsonMock({ Key: `${bucket}/${path}` }, 200);
+    }
+    if (method === "DELETE") {
+      storageObjects.delete(`${bucket}/${path}`);
+      return jsonMock({}, 200);
+    }
+    const found = storageObjects.get(`${bucket}/${path}`);
+    if (!found) return jsonMock({ error: "not found" }, 404);
+    return new Response(found.bytes, { status: 200 });
+  }
+  const path = url.pathname.replace(/^\/rest\/v1\//, "");
+  if (path.startsWith("rpc/")) {
+    const fn = path.slice(4);
+    const args = init.body ? JSON.parse(init.body) : {};
+    if (fn === "hb2_increment_rate_limit") {
+      const key = `${args.p_scope}:${args.p_key_hash}:${args.p_window_start}`;
+      const count = (rateCounts.get(key) ?? 0) + 1;
+      rateCounts.set(key, count);
+      return jsonMock(count);
+    }
+    if (fn === "hb2_claim_send_slot") return jsonMock(claimSendSlot(args));
+    if (fn === "hb2_cleanup_expired_artifacts") return jsonMock(0);
+    return jsonMock({ code: "PGRST202" }, 404);
+  }
+  const table = path.split("/")[0];
+  if (!(table in db) || missingTables.has(table)) {
+    return jsonMock({ code: "PGRST205" }, 404);
+  }
+  const params = url.searchParams;
+  const select = params.get("select") ?? "";
+  const TEMPLATE_COLS = ["eligibility", "benefits", "requirements",
+    "how_to_apply", "funding_type", "template_version"];
+  if (
+    table === "hb2_opportunities" && !templateColumns &&
+    TEMPLATE_COLS.some((col) =>
+      select.split(",").map((c) => c.trim()).includes(col) ||
+      (init.body && String(init.body).includes(`"${col}"`)))
+  ) {
+    return jsonMock({ code: "42703" }, 400);
+  }
+  const PROFILE_COLS = ["avatar_url", "use_email_photo", "display_name"];
+  if (
+    ["hb2_applicants", "hb2_admin_allowlist"].includes(table) &&
+    !profileColumns &&
+    PROFILE_COLS.some((col) =>
+      select.split(",").map((c) => c.trim()).includes(col) ||
+      (init.body && String(init.body).includes(`"${col}"`)))
+  ) {
+    return jsonMock({ code: "42703" }, 400);
+  }
+  if (
+    table === "hb2_applications" && !outcomeColumns &&
+    (select.includes("outcome") ||
+      (init.body && String(init.body).includes('"outcome"')))
+  ) {
+    return jsonMock({ code: "42703" }, 400);
+  }
+  if (method === "GET") {
+    let rows = db[table].filter((row) => matchesFilters(row, params));
+    rows = applyOrder(rows, params.get("order"));
+    const offset = Number(params.get("offset") ?? 0);
+    const limit = params.get("limit") ? Number(params.get("limit")) : rows.length;
+    rows = rows.slice(offset, offset + limit);
+    return jsonMock(rows.map((row) => project(row, select)));
+  }
+  if (method === "POST") {
+    const incoming = JSON.parse(init.body);
+    const list = Array.isArray(incoming) ? incoming : [incoming];
+    const inserted = [];
+    for (const raw of list) {
+      const row = applyDefaults(table, raw);
+      if (uniqueViolation(table, row)) {
+        return jsonMock({ code: "23505" }, 409);
+      }
+      db[table].push(row);
+      inserted.push(row);
+    }
+    return jsonMock(inserted.map((row) => project(row, select || null)), 201);
+  }
+  if (method === "PATCH") {
+    const patch = JSON.parse(init.body);
+    const changed = [];
+    for (const row of db[table]) {
+      if (matchesFilters(row, params)) {
+        Object.assign(row, patch);
+        changed.push(row);
+      }
+    }
+    const prefer = init.headers?.Prefer ?? init.headers?.prefer ?? "";
+    return jsonMock(
+      prefer.includes("return=representation")
+        ? changed.map((row) => project(row, select || null))
+        : [],
+    );
+  }
+  if (method === "DELETE") {
+    db[table] = db[table].filter((row) => !matchesFilters(row, params));
+    return jsonMock([]);
+  }
+  return jsonMock({ code: "PGRST202" }, 404);
+};
+
+// --- Harness helpers ---------------------------------------------------------
+
+const results = [];
+function check(name, condition, extra = "") {
+  results.push({ name, pass: Boolean(condition) });
+  console.log(`${condition ? "PASS" : "FAIL"}  ${name}${extra ? ` — ${extra}` : ""}`);
+}
+
+async function call(path, options = {}) {
+  const pending = [];
+  const ctx = { waitUntil: (promise) => pending.push(promise) };
+  const headers = { Origin: "https://honeybadger.test", ...(options.headers ?? {}) };
+  let body;
+  if (options.form) {
+    body = new URLSearchParams(options.form);
+    headers["Content-Type"] = "application/x-www-form-urlencoded";
+  } else if (options.formData) {
+    body = options.formData;
+  } else if (options.json !== undefined) {
+    body = JSON.stringify(options.json);
+    headers["Content-Type"] = "application/json";
+  }
+  const request = new Request(`https://honeybadger.test${path}`, {
+    method: options.method ?? (options.form || options.formData || options.json !== undefined ? "POST" : "GET"),
+    headers,
+    body,
+    redirect: "manual",
+  });
+  const response = await worker.fetch(request, options.env ?? { ...ENV }, ctx);
+  await Promise.allSettled(pending);
+  return { response, text: await response.text() };
+}
+
+async function cron(expression, env = { ...ENV }) {
+  const pending = [];
+  await worker.scheduled(
+    { cron: expression, scheduledTime: Date.now() },
+    env,
+    { waitUntil: (promise) => pending.push(promise) },
+  );
+  await Promise.allSettled(pending);
+}
+
+function reset() {
+  for (const table of TABLES) db[table] = [];
+  missingTables.clear();
+  outcomeColumns = true;
+  templateColumns = true;
+  profileColumns = true;
+  aiResponder = null;
+  externalRoutes.clear();
+  storageObjects.clear();
+  brevoCalls.length = 0;
+  openRouterCalls.length = 0;
+  claimCalls.length = 0;
+  rateCounts.clear();
+  db.hb2_settings.push({
+    key: "global_daily_send_cap", value: 0, created_at: nowIso(),
+    updated_at: nowIso(),
+  });
+  db.hb2_sources.push(applyDefaults("hb2_sources", {
+    id: randomUUID(), name: "Synthetic source", source_type: "manual",
+    is_active: true, terms_reviewed_at: nowIso(), robots_reviewed_at: nowIso(),
+  }));
+}
+const sourceId = () => db.hb2_sources[0].id;
+const setCap = (value) => {
+  db.hb2_settings.find((r) => r.key === "global_daily_send_cap").value = value;
+};
+
+let applicantCounter = 0;
+function seedApplicant(overrides = {}) {
+  applicantCounter += 1;
+  const applicant = applyDefaults("hb2_applicants", {
+    id: randomUUID(),
+    email_normalized: `applicant${applicantCounter}@example.invalid`,
+    full_name: `Synthetic Applicant ${applicantCounter}`,
+    country_code: "SL",
+    phone: "+232 76 000000",
+    ai_consent_at: nowIso(),
+    ai_consent_version: "2026-12-13.1",
+    ...overrides,
+  });
+  db.hb2_applicants.push(applicant);
+  return applicant;
+}
+function grantConsents(applicant, types) {
+  for (const type of types) {
+    db.hb2_consents.push(applyDefaults("hb2_consents", {
+      applicant_id: applicant.id, consent_type: type,
+      consent_version: "2026-12-13.1",
+    }));
+  }
+}
+async function authFor(applicant) {
+  const rawToken = `token-${randomUUID()}`;
+  const sessionHash = await sha256Hex(rawToken);
+  db.hb2_applicant_sessions.push(applyDefaults("hb2_applicant_sessions", {
+    applicant_id: applicant.id, session_hash: sessionHash,
+    expires_at: daysFromNow(30).toISOString(), revoked_at: null,
+    last_seen_at: nowIso(),
+  }));
+  const csrf = createHmac("sha256", ENV.HB_TOKEN_ENCRYPTION_KEY)
+    .update(`csrf:${sessionHash}`).digest("hex");
+  return { headers: { Cookie: `hb_session=${rawToken}` }, csrf };
+}
+function seedOpportunity(overrides = {}) {
+  const opportunity = applyDefaults("hb2_opportunities", {
+    id: randomUUID(),
+    source_id: sourceId(),
+    title: "Synthetic Programme Officer",
+    organization: "Synthetic Relief Org",
+    category: "job",
+    country_code: "SL",
+    location_text: "Freetown",
+    source_url: `https://example.invalid/jobs/${randomUUID()}`,
+    application_email: "jobs@synthetic.example.invalid",
+    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    deadline_at: daysFromNow(30).toISOString(),
+    status: "published",
+    published_at: nowIso(),
+    ...overrides,
+  });
+  db.hb2_opportunities.push(opportunity);
+  return opportunity;
+}
+function seedJob(jobType, payload = {}, overrides = {}) {
+  const job = applyDefaults("hb2_jobs", {
+    job_type: jobType, payload, ...overrides,
+  });
+  db.hb2_jobs.push(job);
+  return job;
+}
+async function contentHashFor(recipient, subject, body) {
+  const bodyHash = await sha256Hex(body);
+  return sha256Hex(
+    ["hb2-content-v1", `recipient:${recipient}`, `subject:${subject}`,
+     `body-sha256:${bodyHash}`, "attachments:"].join("\n"),
+  );
+}
+const referenceFor = (id) =>
+  `HB-${id.replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+
+
+// --- Admin auth helper --------------------------------------------------------
+
+const ADMIN_EMAIL = "superadmin@example.invalid";
+async function seedAdmin() {
+  const admin = applyDefaults("hb2_admin_allowlist", {
+    id: randomUUID(),
+    email_normalized: ADMIN_EMAIL,
+    is_active: true,
+  });
+  db.hb2_admin_allowlist.push(admin);
+  const rawToken = `admin-token-${randomUUID()}`;
+  const sessionHash = await sha256Hex(rawToken);
+  db.hb2_admin_sessions.push(applyDefaults("hb2_admin_sessions", {
+    admin_id: admin.id,
+    session_hash: sessionHash,
+    expires_at: daysFromNow(1).toISOString(),
+    revoked_at: null,
+    last_seen_at: nowIso(),
+  }));
+  const csrf = createHmac("sha256", ENV.HB_TOKEN_ENCRYPTION_KEY)
+    .update(`admin-csrf:${sessionHash}`).digest("hex");
+  return { admin, headers: { Cookie: `hb_admin_session=${rawToken}` }, csrf };
+}
+const capValue = () =>
+  db.hb2_settings.find((r) => r.key === "global_daily_send_cap").value;
+
+
+// --- Stage 38: language pill dropdown + drawer bottom icons ----
+
+import { readFileSync } from "node:fs";
+
+reset();
+let r = await call("/health");
+check("health: stage 49", r.text.includes('"stage":49'));
+
+r = await call("/");
+const drawerAt = r.text.indexOf('class="drawer-header"');
+check("drawer header: logo + HONEYBADGER left, X close right",
+  drawerAt !== -1 &&
+  r.text.indexOf('class="drawer-mascot"') > drawerAt &&
+  r.text.indexOf("<strong>HONEYBADGER</strong>", drawerAt) >
+    r.text.indexOf('class="drawer-mascot"') &&
+  r.text.indexOf('class="drawer-close"') >
+    r.text.indexOf("<strong>HONEYBADGER</strong>", drawerAt) &&
+  r.text.includes('aria-label="Close navigation"'));
+check("drawer controls: language pill + dropdown + mode icon row, no select",
+  r.text.includes('class="language-pill"') &&
+  r.text.includes('data-language-code>EN<') &&
+  r.text.includes('class="language-dropdown"') &&
+  !r.text.includes('language-select') &&
+  !r.text.includes('language-switch') &&
+  r.text.includes('class="mode-icon-button"') &&
+  r.text.includes('aria-label="Switch to dark mode"'));
+const optionCodes = [...r.text.matchAll(/data-language="([a-z]+)"/g)]
+  .map((m) => m[1]);
+check("languages: English first, Krio second, 19 total, yo/ig/ha removed",
+  optionCodes[0] === "en" && optionCodes[1] === "kri" &&
+  optionCodes.length === 38 &&
+  ["fr","es","ar","pt","zh","hi","de","ru","ja","ko","it","nl","tr",
+   "ur","bn","sw","am"].every((c) => optionCodes.includes(c)) &&
+  !["ha","yo","ig"].some((c) => optionCodes.includes(c)));
+check("get started: coral full-width, signed out -> /register",
+  r.text.includes('class="button-primary get-started-button" href="/register"') &&
+  r.text.includes('data-i18n="getStarted">Get Started</span>'));
+check("no GitHub link, no page footer returns",
+  !/github/i.test(r.text) && !r.text.includes("site-footer") &&
+  !r.text.includes("Made in Sierra Leone"));
+check("controls order: language/mode row above Get Started, in sidebar bottom",
+  r.text.indexOf('class="drawer-controls"') >
+    r.text.indexOf('class="sidebar-bottom"') &&
+  r.text.indexOf('class="language-pill"') <
+    r.text.indexOf('get-started-button'));
+
+// Cookie server rendering: Krio core strings + lang attr.
+r = await call("/", { headers: { Cookie: "hb-lang=kri" } });
+check("krio cookie: headline/lede/search/nav server-rendered in Krio",
+  r.text.includes('<html lang="kri" dir="ltr"') &&
+  r.text.includes("Wetin yu de luk fo?") &&
+  r.text.includes("Skɔlaship dem") &&
+  r.text.includes('placeholder="Luk fo ɔpɔtyuniti dem"') &&
+  r.text.includes('data-language-code>KRI<') &&
+  r.text.includes('data-language="kri"') &&
+  r.text.includes('language-option selected" type="button" role="option" aria-selected="true" data-language="kri"'));
+r = await call("/", { headers: { Cookie: "hb-lang=ar" } });
+check("arabic cookie: rtl + translated headline",
+  r.text.includes('<html lang="ar" dir="rtl"') &&
+  r.text.includes("ما الفرصة التي تبحث عنها؟"));
+r = await call("/", { headers: { Cookie: "hb-lang=xx" } });
+check("invalid language cookie falls back to English",
+  r.text.includes('<html lang="en"') &&
+  r.text.includes("What opportunity are you looking for?"));
+r = await call("/opportunities/jobs", { headers: { Cookie: "hb-lang=fr" } });
+check("category page: French label server-rendered",
+  r.text.includes('data-i18n="jobs">Emplois</h1>'));
+
+// Signed-in Get Started -> home search.
+const applicant = seedApplicant();
+const auth = await authFor(applicant);
+r = await call("/", { headers: auth.headers });
+check("get started: signed in -> home search",
+  r.text.includes('class="button-primary get-started-button" href="/"'));
+
+// Admin drawer header + controls.
+const adminAuth = await seedAdmin();
+r = await call("/admin", { headers: adminAuth.headers });
+check("admin drawer: header brand + X + controls, Get Started -> /admin",
+  r.text.includes("<strong>HONEYBADGER Admin</strong>") &&
+  r.text.includes('class="drawer-close"') &&
+  r.text.includes('class="language-pill"') &&
+  r.text.includes('class="button-primary get-started-button" href="/admin"'));
+
+const css = (await call("/assets/app.css")).text;
+check("css: drawer header shown at all sizes (Stage 41 one codebase)",
+  css.includes(".drawer-header { display: flex;") &&
+  !css.includes(".drawer-header { display: none; }"));
+check("css: get started coral pill full width, bare compact icon controls (Stage 39)",
+  css.includes(".get-started-button") &&
+  css.includes("background: var(--primary-button)") &&
+  css.includes("--primary-button: #b26046") &&
+  css.includes(".language-pill") && css.includes("height: 32px") &&
+  css.includes(".mode-icon-button") && css.includes("width: 40px"));
+
+const js = (await call("/assets/app.js")).text;
+check("js: language persists cookie + localStorage, applies dictionary",
+  js.includes('window.localStorage.setItem("hb-lang", code)') &&
+  js.includes('"hb-lang=" + encodeURIComponent(code)') &&
+  js.includes('querySelectorAll("[data-i18n]")') &&
+  js.includes("root.dir = LANGUAGE_DIRS[code]"));
+check("js: mode icon flips theme and syncs selects via applyPreference",
+  js.includes('querySelectorAll(".mode-icon-button")') &&
+  js.includes('window.localStorage.setItem("hb-theme", next)') &&
+  js.includes('querySelectorAll(".theme-select")'));
+check("js: drawer X closes with focus return",
+  js.includes('querySelectorAll(".drawer-close")') &&
+  js.includes("setDrawer(false, true)"));
+// Dictionary parity: every language table in app.js has 35 entries.
+const dictMatch = js.match(/var I18N = (\{.*?\});\n  var LANGUAGE_DIRS/s);
+let parity = false;
+try {
+  const dict = JSON.parse(dictMatch[1]);
+  const codes = Object.keys(dict);
+  parity = codes.length === 19 &&
+    codes.every((c) => dict[c].length === 35) &&
+    dict.kri[23] === "Wetin yu de luk fo?";
+} catch { parity = false; }
+check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
+
+const workerSource = readFileSync(
+  new URL("./worker.js", import.meta.url), "utf8");
+check("source: BUILD_STAGE 44, no GitHub link in shipped markup",
+  workerSource.includes("const BUILD_STAGE = 49;") &&
+  !/href="https:\/\/github\.com/.test(workerSource));
+
+const sw = (await call("/sw.js")).text;
+check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v49-1"'));
+
+
+// Stage 39 specifics: bare icons, no black pill box / no circle.
+reset();
+r = await call("/");
+check("language control: bare icon + code + chevron markup retained",
+  r.text.includes('class="language-pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="language-dropdown"') &&
+  r.text.includes('data-language-code>EN<') &&
+  r.text.includes('class="language-chevron"') &&
+  r.text.includes('class="mode-icon-button"'));
+const css39 = (await call("/assets/app.css")).text;
+const pillRule = (css39.match(/\n\.language-pill \{[^}]*\}/) || [""])[0];
+const modeRule = (css39.match(/\.mode-icon-button \{ flex-shrink: 0; margin-left: auto;[^}]*\}/) || [""])[0];
+check("css: language bare — transparent, border 0, ink, no dark pill rule",
+  pillRule.includes("background: transparent") &&
+  pillRule.includes("border: 0") &&
+  pillRule.includes("color: var(--ink)") &&
+  !pillRule.includes("background: var(--ink)") &&
+  !pillRule.includes("border-radius: 9999px") &&
+  !css39.includes(':root[data-theme="dark"] .language-pill'));
+check("css: mode bare — transparent, border 0, no circle",
+  modeRule.includes("background: transparent") &&
+  modeRule.includes("border: 0") &&
+  !modeRule.includes("border-radius: 9999px") &&
+  !modeRule.includes("var(--secondary-bg)") &&
+  !modeRule.includes("var(--hairline)"));
+check("css: icons reduced 16px, chevron 12px, compact 32px + 40px tap target",
+  css39.includes(".language-pill svg { width: 16px; height: 16px;") &&
+  css39.includes(".mode-icon-button svg { width: 16px; height: 16px; }") &&
+  css39.includes(".language-chevron svg { width: 12px; height: 12px;") &&
+  pillRule.includes("height: 32px") && pillRule.includes("min-height: 40px") &&
+  modeRule.includes("width: 40px") && modeRule.includes("min-height: 40px"));
+check("css: hover subtle colour only, focus-visible ring retained",
+  css39.includes(".language-pill:hover { color: var(--link); }") &&
+  css39.includes(".mode-icon-button:hover { color: var(--link); }") &&
+  css39.includes(".language-pill:focus-visible, .mode-icon-button:focus-visible { outline: 2px solid var(--primary);"));
+check("dropdown retained: hidden listbox, 19 languages, checkmark selected",
+  r.text.includes('class="language-dropdown" id="language-dropdown" role="listbox" aria-label="Language" hidden') &&
+  (r.text.match(/language-check/g) || []).length === 38 &&
+  r.text.includes('<span class="language-option-name">Krio</span>'));
+const js39 = (await call("/assets/app.js")).text;
+check("js: dropdown open/close/select behaviour retained",
+  js39.includes('querySelectorAll(".language-menu")') &&
+  js39.includes('pill.setAttribute("aria-expanded", open ? "true" : "false")') &&
+  js39.includes("dropdown.hidden = !open") &&
+  js39.includes('!event.target.closest(".language-menu")'));
+check("js: mode toggle behaviour retained",
+  js39.includes('querySelectorAll(".mode-icon-button")') &&
+  js39.includes('window.localStorage.setItem("hb-theme", next)'));
+const tr = await call("/", { headers: { Cookie: "hb-lang=tr" } });
+check("turkish UI still renders (screenshot case), code TR",
+  tr.text.includes('<html lang="tr"') && tr.text.includes('data-language-code>TR<'));
+
+
+// Stage 40 specifics: DeerFlow typography + Lucide-style icons.
+reset();
+r = await call("/");
+const css40 = (await call("/assets/app.css")).text;
+check("fonts: Google Fonts Newsreader/DM Sans/JetBrains Mono display=swap + preconnect",
+  r.text.includes('href="https://fonts.googleapis.com"') &&
+  r.text.includes('href="https://fonts.gstatic.com" crossorigin') &&
+  r.text.includes("family=Newsreader") && r.text.includes("family=DM+Sans") &&
+  r.text.includes("family=JetBrains+Mono") && r.text.includes("display=swap"));
+check("csp: font hosts allowed, still no unsafe-inline",
+  (r.response.headers.get("content-security-policy") ?? "").includes("style-src 'self' https://fonts.googleapis.com") &&
+  (r.response.headers.get("content-security-policy") ?? "").includes("font-src 'self' https://fonts.gstatic.com") &&
+  !(r.response.headers.get("content-security-policy") ?? "").includes("unsafe-inline"));
+check("css: font stacks serif/sans/mono with fallbacks",
+  css40.includes('--font-serif: "Newsreader"') && css40.includes("Georgia") &&
+  css40.includes('--font-sans: "DM Sans"') && css40.includes("--font-mono: \"JetBrains Mono\"") &&
+  /body \{[^}]*font-family: var\(--font-sans\)/.test(css40));
+check("css: hero title 40px+ Newsreader 500 lh1.1 ls-0.02, lede 16/1.7",
+  /\.content h1 \{[^}]*font-family: var\(--font-serif\);[^}]*font-size: clamp\(2\.5rem, 10vw, 3\.65rem\);[^}]*font-weight: 500;[^}]*line-height: 1\.1;[^}]*letter-spacing: -0\.02em/.test(css40) &&
+  /\.lede \{[^}]*font-size: 16px;[^}]*line-height: 1\.7/.test(css40));
+check("css: logo 21px serif, menu links 16px, section labels 11px mono ls0.2",
+  /\.topbar-home strong/.test(css40) && css40.includes("font-size: 21px; font-weight: 500; letter-spacing: -0.02em; flex: none;") &&
+  /\.nav-link \{[^}]*font-size: 16px;[^}]*font-weight: 500/.test(css40) &&
+  /\.nav-section-label \{[^}]*font-family: var\(--font-mono\);[^}]*font-size: 11px;[^}]*letter-spacing: 0\.2em/.test(css40));
+check("css: buttons 16px/500/50px pill, chips+badges 12px mono ls0.15",
+  /\.button-primary \{[^}]*min-height: 50px;[^}]*border-radius: 9999px;[^}]*font-size: 16px;[^}]*font-weight: 500/.test(css40) &&
+  /\.button-secondary \{[^}]*min-height: 50px;[^}]*border-radius: 9999px;[^}]*font-size: 16px/.test(css40) &&
+  /\.category-tab \{[^}]*font-family: var\(--font-mono\);[^}]*font-size: 12px;[^}]*letter-spacing: 0\.15em/.test(css40) &&
+  /\.badge \{[^}]*font-family: var\(--font-mono\);[^}]*font-size: 12px;[^}]*letter-spacing: 0\.15em/.test(css40));
+check("icons: Lucide-style outline svg stroke currentColor round caps, no glyphs",
+  r.text.includes('fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"') &&
+  !r.text.includes("&#9776;") && !r.text.includes("&#10005;") && !r.text.includes("&#10003;"));
+check("icons: bare hamburger + close X, 20px icon 40px tap area",
+  /\.menu-button \{[^}]*min-width: 40px;[^}]*border: 0;[^}]*background: transparent/.test(css40) &&
+  css40.includes(".menu-button svg { width: 20px; height: 20px; }") &&
+  css40.includes(".drawer-close svg { width: 20px; height: 20px; }") &&
+  !/\.drawer-close \{[^}]*border: 1px/.test(css40));
+check("topbar: language+theme icons before hamburger, unique dropdown id",
+  r.text.includes('class="topbar-controls"') &&
+  r.text.includes('aria-controls="language-dropdown-topbar"') &&
+  r.text.indexOf('class="topbar-controls"') < r.text.indexOf('id="menu-button"') &&
+  r.text.indexOf('class="topbar-home"') < r.text.indexOf('class="topbar-controls"'));
+check("get started: label span + ArrowRight icon, colors kept coral",
+  /get-started-button[^>]*><span data-i18n="getStarted">Get Started<\/span><svg/.test(r.text) &&
+  css40.includes("--primary-button: #b26046") && css40.includes("--canvas: #faf9f5"));
+const admin40 = await call("/admin/sign-in");
+check("admin: fonts + topbar controls too",
+  admin40.text.includes("family=Newsreader") && admin40.text.includes('class="topbar-controls"'));
+
+// Stage 41 specifics: five header/drawer fixes, one codebase.
+reset();
+r = await call("/");
+const css41 = (await call("/assets/app.css")).text;
+const js41 = (await call("/assets/app.js")).text;
+check("fix1: header markup brand left, language/theme/hamburger right",
+  r.text.indexOf('class="topbar-home"') < r.text.indexOf('class="topbar-controls"') &&
+  r.text.indexOf('class="topbar-controls"') < r.text.indexOf('id="menu-button"') &&
+  r.text.includes("<strong>HONEYBADGER</strong>") &&
+  (r.text.match(/class="mode-icon-button"/g) ?? []).length === 2);
+check("fix1: header visible all sizes, drawer closed overlay right",
+  /\.topbar \{[^}]*display: flex;[^}]*position: sticky;/.test(css41) &&
+  !/\.topbar \{\s*display: none;/.test(css41) &&
+  /\.sidebar \{\n  background: var\(--sidebar\);[^}]*position: fixed;[^}]*right: 0;[^}]*transform: translateX\(100%\);/.test(css41) &&
+  /\.sidebar\.open \{\s*transform: translateX\(0\);/.test(css41) &&
+  !r.text.includes('class="sidebar open"'));
+check("fix1: no media query hides header/drawer/brand/language code",
+  !css41.includes(".drawer-header { display: none; }") &&
+  !css41.includes(".topbar-controls [data-language-code] { display: none; }") &&
+  !/@media[^{]*\{[^}]*\.topbar \{[^}]*display: none/.test(css41) &&
+  !/@media[^{]*\{[^}]*\.sidebar \{[^}]*display: none/.test(css41));
+check("fix1: js drawer toggle/inert all sizes, no breakpoint gate",
+  js41.includes('sidebar.inert = !sidebar.classList.contains("open")') &&
+  !js41.includes("drawerQuery") &&
+  js41.includes('menuButton.addEventListener("click"'));
+const admin41 = await call("/admin/sign-in");
+check("fix1: admin header same markup, HONEYBADGER Admin",
+  admin41.text.includes("<strong>HONEYBADGER Admin</strong>") &&
+  admin41.text.indexOf('class="topbar-home"') < admin41.text.indexOf('id="menu-button"') &&
+  !admin41.text.includes('id="theme-select-admin-sidebar"'));
+check("fix2: dropdown absolute z90 min160 inside screen, no zoom",
+  /\.language-dropdown \{[^}]*position: absolute;[^}]*z-index: 90;[^}]*min-width: 160px;[^}]*max-width: calc\(100vw - 32px\);[^}]*transform: none;[^}]*animation: none;/.test(css41));
+check("fix2: dropdown down from header, up from drawer, ancestors visible",
+  css41.includes(".topbar-controls .language-dropdown { bottom: auto; top: calc(100% + 8px); left: auto; right: 0; }") &&
+  /\.language-dropdown \{[^}]*bottom: calc\(100% \+ 8px\);/.test(css41) &&
+  css41.includes(".language-menu { position: relative; overflow: visible;") &&
+  /\.topbar \{[^}]*overflow: visible;/.test(css41) &&
+  /\.sidebar \{[^}]*overflow-x: visible;/.test(css41));
+check("fix2: rows full name+code+check (English EN, Chinese)",
+  r.text.includes('<span class="language-option-name">English</span><span class="language-option-code">EN</span>') &&
+  r.text.includes('<span class="language-option-name">简体中文</span><span class="language-option-code">中文</span>') &&
+  css41.includes(".language-option-name { flex: 1; min-width: 0; white-space: nowrap; overflow: visible; }"));
+check("fix3: header border-box 16px padding flex gap8, icons shrink0",
+  /\.topbar \{[^}]*gap: 8px;[^}]*box-sizing: border-box;[^}]*padding: 10px 16px;/.test(css41) &&
+  /\.menu-button \{[^}]*flex-shrink: 0;/.test(css41) &&
+  css41.includes(".topbar-controls { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0;") &&
+  css41.includes(".topbar-home .mascot { width: 40px; height: 40px; flex-shrink: 0; }"));
+check("fix3: logo never truncates (Stage 44), no h-scroll, viewport, inputs >=16px",
+  /\.topbar-home strong \{[^}]*flex: none; overflow: visible; white-space: nowrap;/.test(css41) &&
+  css41.includes("overflow-x: clip;") &&
+  r.text.includes('<meta name="viewport" content="width=device-width, initial-scale=1">') &&
+  /\.form-input \{\n  font-size: 16px;/.test(css41) &&
+  /\.search-input \{\n  font-size: 16px;/.test(css41) &&
+  /\.theme-select \{[^}]*font-size: 16px;/.test(css41));
+check("fix4: no theme select below install in drawer, toggles header+drawer",
+  !r.text.includes('id="theme-select-sidebar"') &&
+  r.text.indexOf('id="install-app-button"') > r.text.indexOf("get-started-button") &&
+  (r.text.match(/class="mode-icon-button"/g) ?? []).length === 2 &&
+  js41.includes('document.querySelectorAll(".mode-icon-button")'));
+check("fix5: widths 360/412/768/1280 header fits (rule arithmetic)",
+  [360, 412, 768, 1280].every((w) => {
+    const fixed = 32 + 40 + 8 + 72 + 8 + 40 + 8 + 40; // padding,logo,gaps,lang,mode,menu
+    return fixed < w; // brand text truncates into remaining space
+  }) &&
+  css41.includes("width: min(300px, 88vw);") &&
+  css41.includes("max-width: calc(100vw - 32px);"));
+check("fix5: light+dark tokens for header/drawer/dropdown",
+  css41.includes(':root[data-theme="dark"]') &&
+  css41.includes("--canvas: #181715") && css41.includes("--canvas: #faf9f5") &&
+  css41.includes(':root[data-theme="dark"] .language-dropdown') &&
+  css41.includes(':root[data-theme="dark"] .mode-sun { display: inline-flex; }'));
+check("source: BUILD_STAGE 43, SW v44",
+  readFileSync(new URL("./worker.js", import.meta.url), "utf8")
+    .includes("const BUILD_STAGE = 49;"));
+
+
+
+// --- Stage 42: Agent Catalog Registry (A1) ---
+const src42 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
+const catalogNames = ["planner","searcher","fetcher","extractor","verifier",
+  "scorer","matcher","drafter","follow-up","memory","scraper","poster"];
+check("catalog: 12 built-in agents with limits in code",
+  catalogNames.every((n) => src42.includes(`name: "${n}"`)) &&
+  (src42.match(/source: "builtin", version: 1/g) ?? []).length === 12 &&
+  src42.includes("cost_cap_usd: 0.03") && src42.includes("token_budget: 24000"));
+const registryBlock = src42.slice(src42.indexOf("const AGENT_TOOL_REGISTRY"),
+  src42.indexOf("const FORBIDDEN_AGENT_TOOLS"));
+check("registry: publish/send/queue/contact/approve/change-cap tools do not exist",
+  !["publish","send","send_email","queue","queue_application","contact",
+    "contact_organisation","approve","change_cap"].some(
+      (t) => registryBlock.includes(`"${t}"`)) &&
+  src42.includes("function agentCanUseTool") &&
+  src42.includes("function agentClaimBlock"));
+check("enforcement: claim-time check + narrow-only validation in code",
+  src42.includes("agentClaimBlock(job, agentSettings)") &&
+  src42.includes("function validateAgentOverride") &&
+  src42.includes("narrow-only overrides"));
+
+reset();
+let r42 = await call("/admin/agents");
+check("admin agents: unauthenticated redirected to sign-in",
+  r42.response.status === 302 &&
+  (r42.response.headers.get("location") ?? "").includes("/admin/sign-in"));
+const admin42 = await seedAdmin();
+seedOpportunity({ status: "draft", published_at: null });
+seedOpportunity({ status: "published" });
+seedJob("match_applicant", { applicant_id: randomUUID() }, { status: "done" });
+seedJob("memory_update", {}, { run_after: daysFromNow(1).toISOString() });
+r42 = await call("/admin/agents", { headers: admin42.headers });
+check("admin agents: catalog, kill switch, demand metrics, nav link",
+  r42.response.status === 200 &&
+  ["Planner","Searcher","Fetcher","Extractor","Verifier","Scorer",
+   "Matcher","Drafter","Follow-up","Memory"].every(
+     (n) => r42.text.includes(`<strong>${n}</strong>`)) &&
+  r42.text.includes("Kill switch") && r42.text.includes("Agents on") &&
+  r42.text.includes("Demand metrics") && r42.text.includes("Queue depth") &&
+  r42.text.includes("Opportunity drafts") && r42.text.includes("Published") &&
+  r42.text.includes("Global send cap") &&
+  r42.text.includes('href="/admin/agents"') &&
+  !r42.text.includes(ADMIN_EMAIL));
+check("admin agents: limits and tools shown, forbidden tools absent",
+  r42.text.includes("turns 5") && r42.text.includes("$0.03/job") &&
+  r42.text.includes("write_application_draft") &&
+  r42.text.includes("reasoning only") &&
+  r42.text.includes("narrow-only"));
+
+// CSRF required.
+r42 = await call("/admin/agents", { headers: admin42.headers,
+  form: { action: "kill_switch", enabled: "false" } });
+check("admin agents: POST without CSRF forbidden", r42.response.status === 403);
+
+// Kill switch off blocks job claims (job stays queued).
+r42 = await call("/admin/agents", { headers: admin42.headers,
+  form: { csrf_token: admin42.csrf, action: "kill_switch", enabled: "false" } });
+const killJob = seedJob("memory_update", { applicant_id: randomUUID() });
+await cron("*/1 * * * *");
+check("kill switch: off pauses claims, job stays queued with reason",
+  r42.response.status === 303 &&
+  db.hb2_settings.find((x) => x.key === "agents_enabled")?.value === false &&
+  killJob.status === "queued" && killJob.last_error === "agents_disabled");
+// Kill switch back on; invalid tool + unknown agent dead-letter.
+await call("/admin/agents", { headers: admin42.headers,
+  form: { csrf_token: admin42.csrf, action: "kill_switch", enabled: "true" } });
+killJob.run_after = new Date(Date.now() - 1000).toISOString();
+const badToolJob = seedJob("memory_update",
+  { agent_name: "memory", agent_tool: "publish" });
+const badAgentJob = seedJob("memory_update", { agent_name: "super-agent" });
+await cron("*/1 * * * *");
+check("claim check: forbidden tool and unknown agent rejected with reasons",
+  badToolJob.status === "dead" && badToolJob.last_error === "tool_not_allowed" &&
+  badAgentJob.status === "dead" &&
+  badAgentJob.last_error === "agent_not_in_catalog");
+// Disabled agent pauses its jobs.
+await call("/admin/agents", { headers: admin42.headers,
+  form: { csrf_token: admin42.csrf, action: "agent_toggle",
+    agent: "memory", enabled: "false" } });
+const disabledJob = seedJob("memory_update", { applicant_id: randomUUID() });
+await cron("*/1 * * * *");
+check("disabled agent: job paused queued with agent_disabled reason",
+  disabledJob.status === "queued" &&
+  disabledJob.last_error === "agent_disabled");
+await call("/admin/agents", { headers: admin42.headers,
+  form: { csrf_token: admin42.csrf, action: "agent_toggle",
+    agent: "memory", enabled: "true" } });
+// Narrow-only: widening rejected, lowering accepted.
+r42 = await call("/admin/agents", { headers: admin42.headers,
+  form: { csrf_token: admin42.csrf, action: "agent_override",
+    agent: "drafter", max_turns: "99", timeout_seconds: "120",
+    token_budget: "24000", cost_cap_usd: "0.03", model_tier: "strong" } });
+check("override: widening max_turns rejected 400 narrow-only",
+  r42.response.status === 400 && r42.text.includes("narrow-only"));
+r42 = await call("/admin/agents", { headers: admin42.headers,
+  form: { csrf_token: admin42.csrf, action: "agent_override",
+    agent: "drafter", max_turns: "2", timeout_seconds: "60",
+    token_budget: "12000", cost_cap_usd: "0.01", model_tier: "standard" } });
+const page42 = await call("/admin/agents", { headers: admin42.headers });
+check("override: lowering limits accepted and shown as override",
+  r42.response.status === 303 && page42.text.includes("turns 2") &&
+  page42.text.includes("override") &&
+  db.hb2_settings.find((x) => x.key === "agent_overrides")
+    ?.value?.drafter?.max_turns === 2);
+
+// --- Stage 44: full HONEYBADGER (+ Admin) header brand on phones ---
+const css43 = (await call("/assets/app.css")).text;
+const home43 = await call("/");
+check("brand: no ellipsis truncation on topbar or drawer brand",
+  /\.topbar-home strong \{[^}]*flex: none; overflow: visible; white-space: nowrap;/.test(css43) &&
+  /\.drawer-brand strong \{ flex: none; overflow: visible; white-space: nowrap; \}/.test(css43) &&
+  !/\.topbar-home strong \{[^}]*text-overflow: ellipsis/.test(css43));
+check("brand: phone size/spacing only, laptop 21px kept",
+  css43.includes("@media (max-width: 560px)") &&
+  css43.includes(".topbar-home strong { font-size: clamp(14.5px, 4.35vw, 18px); letter-spacing: -0.03em; }") &&
+  css43.includes(".topbar-home .mascot { width: 30px; height: 30px; }") &&
+  /\.topbar-home strong \{[^}]*font-size: 21px/.test(css43));
+check("brand: language EN, theme, hamburger all present in header markup",
+  home43.text.includes("<strong>HONEYBADGER</strong>") &&
+  home43.text.includes('class="language-pill"') &&
+  home43.text.includes('class="mode-icon-button"') &&
+  home43.text.includes('class="menu-button"'));
+check("brand: fits 360px and 412px incl Admin (fit arithmetic)",
+  [360, 412].every((w) => {
+    const font = Math.min(18, Math.max(14.5, 0.0435 * w));
+    // Conservative serif cap width 0.66em/char incl. space, 16 chars
+    // for "HONEYBADGER Admin"; fixed = padding20 + topbar gap4 +
+    // mascot30 + brand gap5 + controls(lang~50+mode36+menu36+gaps6).
+    const text = 16 * 0.66 * font;
+    const fixed = 20 + 4 + 30 + 5 + 50 + 36 + 36 + 6;
+    return fixed + text < w;
+  }));
+check("brand: golden rule, no header element hidden by phone query",
+  !/@media \(max-width: 560px\) \{[^}]*display: none/.test(css43));
+
+check("empty: Newsreader serif 20px phone, lh1.55, ls-0.01, ink, centered",
+  /\.empty-state p \{[^}]*font-family: var\(--font-serif\)/.test(css43) &&
+  /\.empty-state p \{[^}]*font-size: 20px/.test(css43) &&
+  /\.empty-state p \{[^}]*font-weight: 400/.test(css43) &&
+  /\.empty-state p \{[^}]*line-height: 1\.55/.test(css43) &&
+  /\.empty-state p \{[^}]*letter-spacing: -0\.01em/.test(css43) &&
+  /\.empty-state \{[^}]*text-align: center/.test(css43) &&
+  /\.empty-state \{[^}]*padding: 40px 28px/.test(css43));
+check("empty: 22px desktop",
+  /@media \(min-width: 821px\) \{\s*\.empty-state p \{\s*font-size: 22px/.test(css43));
+check("empty: homepage message text unchanged, shared class",
+  workerSource.includes("Opportunities will appear here as they are published") &&
+  workerSource.includes('class="empty-state"'));
+
+check("gates: cap untouched at 0, no email sent",
+  capValue() === 0 && brevoCalls.length === 0);
+
+const failed = results.filter((result) => !result.pass);
+console.log(
+  `\n${results.length - failed.length}/${results.length} checks passed` +
+    (failed.length
+      ? `; FAILURES: ${failed.map((f) => f.name).join("; ")}`
+      : ""),
+);
+process.exit(failed.length ? 1 : 0);

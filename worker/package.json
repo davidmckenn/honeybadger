@@ -1,0 +1,6 @@
+{
+  "name": "honeybadger-hb2-worker",
+  "private": true,
+  "type": "module",
+  "description": "HONEYBADGER HB2 Worker. Local checks only; deployment is a separate approved step."
+}
