@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 51;
+const BUILD_STAGE = 52;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -401,7 +401,7 @@ const DISCOVERY_LOGO_TIMEOUT_MS = 8000;
 const DISCOVERY_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 const DISCOVERY_LOGO_MAX_BYTES = 2 * 1024 * 1024;
 const DISCOVERY_EXCERPT_MAX_CHARS = 8000;
-const DISCOVERY_LOCK_STALE_MS = 30 * 60 * 1000;
+const DISCOVERY_LOCK_STALE_MS = 10 * 60 * 1000;
 const LOGO_BUCKET = "hb2-public-assets";
 // ReliefWeb API v2 (v1 is legacy): jobs endpoint, full profile so the
 // closing date, organisation, country and how-to-apply fields are present.
@@ -1380,7 +1380,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v51-1";
+var SW_CACHE_VERSION = "hb2-v52-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -6944,6 +6944,7 @@ const SUCCESS_ADMIN_NOTICE_CODES = new Set([
   "research_cancelled",
   "scraper_done",
   "jobs_processed",
+  "engine_lock_reset",
   "global_cap_saved",
   "posted_deleted",
   "posted_updated",
@@ -9658,7 +9659,10 @@ const ADMIN_NOTICE_MESSAGES = {
     "Self-healing check finished. Expired items were unpublished and " +
     "dead or changed links moved back to the exception queue.",
   discovery_locked:
-    "A discovery run is already in progress, so this run was skipped.",
+    "A discovery run is already in progress, so this run was skipped. " +
+    "If nothing is running, use Reset engine lock on the Scraper page.",
+  engine_lock_reset:
+    "Engine lock reset. Press Start HONEYBADGER to run discovery now.",
   discovery_rate_limited:
     "Discovery can be started manually at most 6 times per hour. " +
     "Please wait and try again.",
@@ -14736,6 +14740,7 @@ async function posterAgentRun(env, now = new Date()) {
 async function scraperAgentRun(env, payload = {}, now = new Date()) {
   const discovery = await runDiscovery(env, {
     now, trigger: "scraper", sourceId: payload.source_id ?? null,
+    forceStaleLock: true,
   });
   let researchRunId = null;
   if (payload.goal) {
@@ -14744,6 +14749,9 @@ async function scraperAgentRun(env, payload = {}, now = new Date()) {
   const poster = await posterAgentRun(env, now);
   await auditSystem(env, "scraper_agent_run", null, null, {
     sources: discovery.sources ?? 0, locked: Boolean(discovery.locked),
+    skipped_reason: discovery.skipped_reason ?? null,
+    stole_stale_lock: Boolean(discovery.stole_stale_lock),
+    lock_age_ms: discovery.lock_age_ms ?? null,
     paused: Boolean(discovery.paused), posted: poster.posted,
     waiting: poster.waiting, poster_errors: poster.errors ?? 0,
     has_goal: Boolean(payload.goal),
@@ -14812,13 +14820,18 @@ async function startHoneybadger(env, admin) {
     }
   }
   // Also trust any already-active reviewed source the admin added.
-  const discovery = await runDiscovery(env, { trigger: "admin" });
+  const discovery = await runDiscovery(env, { trigger: "admin", forceStaleLock: true });
   const poster = await posterAgentRun(env, new Date());
   const result = { activated, trusted, inserted: insertedCount,
     sources_run: discovery.sources ?? 0, locked: Boolean(discovery.locked),
+    skipped_reason: discovery.skipped_reason ?? null,
+    stole_stale_lock: Boolean(discovery.stole_stale_lock),
+    lock_age_ms: discovery.lock_age_ms ?? null,
     counts: discovery.counts, poster };
   await auditSystem(env, "honeybadger_started", null, null, {
     activated, inserted: insertedCount, sources_run: result.sources_run,
+    locked: result.locked, skipped_reason: result.skipped_reason,
+    stole_stale_lock: result.stole_stale_lock,
     posted: poster.posted, waiting: poster.waiting, errors: poster.errors,
     reasons: discovery.counts?.reasons ?? {},
   }).catch(() => {});
@@ -14833,6 +14846,8 @@ function startResultHtml(result) {
     <strong>Posted to homepage: ${escapeHtml((c.inserted_published ?? 0) + (result.poster?.posted ?? 0))}</strong> ·
     Drafts waiting: ${escapeHtml(c.inserted_draft ?? 0)} ·
     Errors: ${escapeHtml(c.errors ?? 0)}</p>
+    ${result.locked ? `<p><strong>Discovery was skipped:</strong> another run holds the engine lock${result.lock_age_ms != null ? ` (lock age ${escapeHtml(Math.round(result.lock_age_ms / 60000))} minute(s))` : ""}. If nothing is running, press <strong>Reset engine lock</strong> below, then Start again. Stale locks over 10 minutes now recover automatically.</p>` : ""}
+    ${result.stole_stale_lock ? `<p>Stale engine lock recovered automatically${result.lock_age_ms != null ? ` (was ${escapeHtml(Math.round(result.lock_age_ms / 60000))} minute(s) old)` : ""} and discovery ran.</p>` : ""}
     <h3>Why each item did or did not post</h3>
     ${diagnosticsHtml(c.reasons)}
     <p><a href="/">View homepage</a> · <a href="/admin/posted">Posted on homepage / delete</a> · <a href="/admin/exceptions">Check drafts</a></p></div>`;
@@ -14858,6 +14873,13 @@ async function adminScraperPage(env, url, admin, options = {}) {
       .filter((r) => r.action === "source_trusted_auto_removed").length;
     const capCounts = await autoPostCountsToday(env, new Date())
       .catch(() => null);
+    const lockRow = await readDiscoveryLock(env).catch(() => null);
+    const lockAgeMs = discoveryLockAgeMs(lockRow, new Date());
+    const lockLabel = !lockRow ? "Free"
+      : lockAgeMs === null ? "Held (stale, will recover)"
+      : lockAgeMs >= DISCOVERY_LOCK_STALE_MS
+        ? `Stale ${Math.round(lockAgeMs / 60000)} min (will recover)`
+        : `Held ${Math.round(lockAgeMs / 60000)} min`;
     const opp = tallyBy(opportunities, "status");
     const active = sources.filter((s) => s.is_active);
     const trusted = active.filter((s) => sourceConfig(s).trusted_auto_publish);
@@ -14894,7 +14916,14 @@ async function adminScraperPage(env, url, admin, options = {}) {
         ${statCard("Last poster waiting", lastPoster?.details?.waiting ?? "—")}
         ${statCard("Posting errors (recent)", posterErrors)}
         ${statCard("Auto-posted today", capCounts ? `${capCounts.total} / ${settings.autoPostGlobalDailyCap ?? AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT}` : "unknown")}
+        ${statCard("Engine lock", lockLabel)}
       </div>
+      <form method="post" action="/admin/scraper" data-single-submit>
+        ${adminCsrfField(admin)}
+        <input type="hidden" name="action" value="reset_engine_lock">
+        <button class="button-secondary" type="submit">Reset engine lock</button>
+        <span class="form-hint">Use only if a run died and Start says discovery was skipped. Stale locks over 10 minutes recover automatically.</span>
+      </form>
       ${trustedRemoved ? `<div class="notice"><p>Trusted flag auto-removed from ${escapeHtml(trustedRemoved)} source(s) after 3+ corrections/takedowns. Admin notified by email when ADMIN_EMAIL is set.</p></div>` : ""}
       ${posterErrors ? `<div class="notice"><p>${escapeHtml(posterErrors)} recent posting error(s) — failures are counted separately from waiting drafts. See Exception queue audit.</p></div>` : ""}
       <form method="post" action="/admin/scraper" data-single-submit>
@@ -14968,6 +14997,11 @@ async function handleAdminScraper(request, env, url, admin, ctx = null) {
         null, null, { cap });
       return adminRedirect("/admin/scraper?notice=global_cap_saved");
     }
+    if (action === "reset_engine_lock") {
+      const reset = await resetDiscoveryLock(env);
+      await auditAdmin(env, request, admin, "engine_lock_reset", null, null, reset);
+      return adminRedirect("/admin/scraper?notice=engine_lock_reset");
+    }
     if (action === "process_jobs") {
       const result = await processJobsNow(env, ctx);
       await auditAdmin(env, request, admin, "jobs_processed_now", null, null, result);
@@ -14997,13 +15031,22 @@ async function handleAdminScraper(request, env, url, admin, ctx = null) {
     const rawCategory = poolCategoryValue(form.get("category"));
     const category = CATEGORY_BY_VALUE.has(rawCategory) ? rawCategory : "job";
     const country = String(form.get("country") ?? "").trim().slice(0, 60) || null;
-    await enqueueJob(env, "scrape_run",
-      { goal: goal || null, category, country }, { priority: 5 });
-    await enqueueJob(env, "post_opportunities", {}, { priority: 4 });
-    const processed = await processJobsNow(env, ctx, 10);
+    const scrapeQueued = await enqueueJob(env, "scrape_run",
+      { goal: goal || null, category, country }, { priority: 100 });
+    const posterQueued = await enqueueJob(env, "post_opportunities", {},
+      { priority: 90 });
+    if (!scrapeQueued || !posterQueued) {
+      return adminScraperPage(env, url, admin, {
+        errors: ["Scraper/posting job could not be queued. Nothing ran — check Agents kill switch and try again."],
+      });
+    }
+    const processed = await processJobsNow(env, ctx, 20, {
+      untilTypes: ["scrape_run", "post_opportunities"],
+    });
     await auditAdmin(env, request, admin, "scraper_started", null, null, {
       category, has_goal: Boolean(goal), has_country: Boolean(country),
-      processed: processed.processed,
+      processed: processed.processed, by_type: processed.by_type,
+      remaining_priority_jobs: processed.remaining_priority_jobs,
     });
     return adminRedirect("/admin/scraper?notice=scraper_done");
   } catch (error) {
@@ -19442,6 +19485,8 @@ const DIAGNOSTIC_LABELS = {
   fetch_failed: "Could not fetch the source",
   posted_homepage: "Posted to homepage",
   draft_waiting: "Waiting in drafts for your check",
+  discovery_locked: "Discovery skipped: another run holds the engine lock (use Reset engine lock if it is stuck)",
+  stale_lock_recovered: "Stale engine lock recovered automatically and discovery ran",
 };
 function noteReason(counts, code) {
   if (!counts.reasons) counts.reasons = {};
@@ -19724,9 +19769,13 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
 
 // Run lock in hb2_settings (key discovery_lock, value { started_at }):
 // compare-and-set via conditional update on the row's updated_at, or an
-// insert when absent (unique key races lose). A lock older than 30
-// minutes is stale and may be taken over. Release deletes only our row.
-async function acquireDiscoveryLock(env, now) {
+// insert when absent (unique key races lose). Stage 52: a lock older
+// than 10 minutes (or with a missing/invalid timestamp) is stale and
+// is stolen automatically — live bug 2026-12-16: a dead run held the
+// lock 30 minutes and Start silently posted zero. Release deletes
+// only our row. Returns a detailed result, never a bare null, so
+// callers can show the plain reason instead of silent zero.
+async function readDiscoveryLock(env) {
   const rows = await sbSelect(
     env,
     "hb2_settings",
@@ -19736,16 +19785,34 @@ async function acquireDiscoveryLock(env, now) {
       limit: "1",
     }),
   );
-  const existing = Array.isArray(rows) && rows.length ? rows[0] : null;
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+function discoveryLockAgeMs(existing, now) {
+  if (!existing) return null;
   const startedAt =
-    existing && existing.value && typeof existing.value === "object"
+    existing.value && typeof existing.value === "object"
       ? Date.parse(existing.value.started_at ?? "")
       : Number.NaN;
-  const fresh =
-    existing &&
-    !Number.isNaN(startedAt) &&
-    now.getTime() - startedAt < DISCOVERY_LOCK_STALE_MS;
-  if (fresh) return null;
+  const updatedAt = Date.parse(existing.updated_at ?? "");
+  const stamp = Math.max(
+    Number.isNaN(startedAt) ? -Infinity : startedAt,
+    Number.isNaN(updatedAt) ? -Infinity : updatedAt,
+  );
+  return Number.isFinite(stamp) ? now.getTime() - stamp : null;
+}
+async function acquireDiscoveryLock(env, now, options = {}) {
+  const existing = await readDiscoveryLock(env);
+  const ageMs = discoveryLockAgeMs(existing, now);
+  const stale = Boolean(existing) &&
+    (ageMs === null || ageMs >= DISCOVERY_LOCK_STALE_MS);
+  const fresh = Boolean(existing) && !stale;
+  // Start/admin may force-steal a stale lock explicitly; stale locks
+  // are stolen for every trigger so a dead run can never wedge the
+  // engine. A fresh lock is never stolen.
+  if (fresh) {
+    return { acquired: false, locked: true, stale: false,
+      lock_age_ms: ageMs, reason: "discovery_locked" };
+  }
   const value = { started_at: now.toISOString() };
   if (!existing) {
     try {
@@ -19758,9 +19825,13 @@ async function acquireDiscoveryLock(env, now) {
           updated_at: now.toISOString(),
         },
       ]);
-      return { updatedAt: now.toISOString() };
+      return { acquired: true, updatedAt: now.toISOString(),
+        stole_stale: false, lock_age_ms: null };
     } catch (error) {
-      if (error && error.code === "23505") return null;
+      if (error && error.code === "23505") {
+        return { acquired: false, locked: true, stale: false,
+          lock_age_ms: null, reason: "discovery_locked" };
+      }
       throw error;
     }
   }
@@ -19773,13 +19844,17 @@ async function acquireDiscoveryLock(env, now) {
     }),
     { value, updated_by: "system", updated_at: now.toISOString() },
   );
-  return Array.isArray(updated) && updated.length
-    ? { updatedAt: now.toISOString() }
-    : null;
+  if (Array.isArray(updated) && updated.length) {
+    return { acquired: true, updatedAt: now.toISOString(),
+      stole_stale: stale, forced: Boolean(options.forceStaleLock && stale),
+      lock_age_ms: ageMs };
+  }
+  return { acquired: false, locked: true, stale,
+    lock_age_ms: ageMs, reason: "discovery_locked" };
 }
 
 async function releaseDiscoveryLock(env, lock) {
-  if (!lock) return;
+  if (!lock || !lock.acquired) return;
   try {
     await sbDelete(
       env,
@@ -19792,6 +19867,15 @@ async function releaseDiscoveryLock(env, lock) {
   } catch (error) {
     console.error("discovery lock release failed", error && error.status);
   }
+}
+
+// Admin escape hatch: delete the lock row outright (audited by caller).
+async function resetDiscoveryLock(env) {
+  const existing = await readDiscoveryLock(env).catch(() => null);
+  await sbDelete(env, "hb2_settings",
+    new URLSearchParams({ key: "eq.discovery_lock" }));
+  return { existed: Boolean(existing),
+    lock_age_ms: discoveryLockAgeMs(existing, new Date()) };
 }
 
 // One discovery run over every eligible source (or one source by id).
@@ -19811,18 +19895,34 @@ async function runDiscovery(env, options = {}) {
   }
   let lock;
   try {
-    lock = await acquireDiscoveryLock(env, now);
+    lock = await acquireDiscoveryLock(env, now, {
+      forceStaleLock: Boolean(options.forceStaleLock),
+    });
   } catch (error) {
     console.error("discovery lock failed", error && error.status);
-    return { locked: true, sources: 0, counts: emptyDiscoveryCounts() };
+    const counts = emptyDiscoveryCounts();
+    noteReason(counts, "discovery_locked");
+    return { locked: true, skipped_reason: "discovery_locked",
+      lock_age_ms: null, sources: 0, counts };
   }
-  if (!lock) {
+  if (!lock.acquired) {
+    const counts = emptyDiscoveryCounts();
+    noteReason(counts, "discovery_locked");
     await auditSystem(env, "discovery_skipped_locked", null, null, {
-      trigger,
+      trigger, lock_age_ms: lock.lock_age_ms ?? null,
+      stale: Boolean(lock.stale),
     });
-    return { locked: true, sources: 0, counts: emptyDiscoveryCounts() };
+    return { locked: true, skipped_reason: "discovery_locked",
+      lock_age_ms: lock.lock_age_ms ?? null, sources: 0, counts };
   }
   const totals = emptyDiscoveryCounts();
+  if (lock.stole_stale) {
+    noteReason(totals, "stale_lock_recovered");
+    await auditSystem(env, "discovery_stale_lock_recovered", null, null, {
+      trigger, lock_age_ms: lock.lock_age_ms ?? null,
+      forced: Boolean(lock.forced),
+    }).catch(() => {});
+  }
   let sourceCount = 0;
   try {
     let sources;
@@ -19858,7 +19958,9 @@ async function runDiscovery(env, options = {}) {
   } finally {
     await releaseDiscoveryLock(env, lock);
   }
-  return { locked: false, sources: sourceCount, counts: totals };
+  return { locked: false, sources: sourceCount, counts: totals,
+    stole_stale_lock: Boolean(lock.stole_stale),
+    lock_age_ms: lock.lock_age_ms ?? null };
 }
 
 // Admin manual trigger: Origin + CSRF, 6/hour rate limit (scope
@@ -22849,9 +22951,17 @@ function jobErrorCode(error) {
   return "internal_error";
 }
 
+// Stage 52: scrape/post jobs always outrank match/other jobs,
+// whatever stored priority an old queued row carries (live bug:
+// 2 old match_applicant jobs processed, scrape never ran).
+const JOB_TYPE_RANK = { scrape_run: 100, post_opportunities: 90,
+  discovery_run: 80 };
+function jobRank(job) {
+  return (JOB_TYPE_RANK[job.job_type] ?? 0) * 1000 + (job.priority ?? 0);
+}
 async function processJobs(env, now = new Date()) {
   if (!(await agentTableAvailable(env, "hb2_jobs"))) {
-    return { processed: 0 };
+    return { processed: 0, by_type: {} };
   }
   const columns =
     "id,job_type,status,payload,priority,run_after,attempts,max_attempts," +
@@ -22859,6 +22969,21 @@ async function processJobs(env, now = new Date()) {
   let due = [];
   let stale = [];
   try {
+    // Priority types fetched separately: a plain priority-ordered
+    // batch can be filled by old high-priority match jobs before the
+    // scrape job is even seen (Stage 52 live bug).
+    const duePriority = await sbSelect(
+      env,
+      "hb2_jobs",
+      new URLSearchParams({
+        select: columns,
+        status: "eq.queued",
+        job_type: "in.(scrape_run,post_opportunities,discovery_run)",
+        run_after: `lte.${now.toISOString()}`,
+        order: "run_after.asc,created_at.asc",
+        limit: String(AGENT_JOB_BATCH_LIMIT),
+      }),
+    );
     due = await sbSelect(
       env,
       "hb2_jobs",
@@ -22870,6 +22995,8 @@ async function processJobs(env, now = new Date()) {
         limit: String(AGENT_JOB_BATCH_LIMIT),
       }),
     );
+    due = [...(Array.isArray(duePriority) ? duePriority : []),
+      ...(Array.isArray(due) ? due : [])];
     stale = await sbSelect(
       env,
       "hb2_jobs",
@@ -22882,9 +23009,9 @@ async function processJobs(env, now = new Date()) {
       }),
     );
   } catch (error) {
-    if (isMissingTableError(error)) return { processed: 0 };
+    if (isMissingTableError(error)) return { processed: 0, by_type: {} };
     console.error("job fetch failed", error && error.status);
-    return { processed: 0 };
+    return { processed: 0, by_type: {} };
   }
   const byId = new Map();
   for (const job of [
@@ -22895,14 +23022,14 @@ async function processJobs(env, now = new Date()) {
   }
   const jobs = [...byId.values()]
     .sort((a, b) => {
-      if ((b.priority ?? 0) !== (a.priority ?? 0)) {
-        return (b.priority ?? 0) - (a.priority ?? 0);
-      }
-      return String(a.run_after).localeCompare(String(b.run_after));
+      if (jobRank(b) !== jobRank(a)) return jobRank(b) - jobRank(a);
+      return String(a.run_after).localeCompare(String(b.run_after)) ||
+        String(a.created_at).localeCompare(String(b.created_at));
     })
     .slice(0, AGENT_JOB_BATCH_LIMIT);
   const agentSettings = await readAgentSettings(env);
   let processed = 0;
+  const byType = {};
   for (const job of jobs) {
     const workerId =
       typeof crypto.randomUUID === "function"
@@ -22929,6 +23056,7 @@ async function processJobs(env, now = new Date()) {
     }
     if (!Array.isArray(claimed) || !claimed.length) continue;
     processed += 1;
+    byType[job.job_type] = (byType[job.job_type] ?? 0) + 1;
     const finishParams = () =>
       new URLSearchParams({
         id: `eq.${job.id}`,
@@ -23033,21 +23161,40 @@ async function processJobs(env, now = new Date()) {
       }
     }
   }
-  return { processed };
+  return { processed, by_type: byType };
 }
 
-
+async function pendingJobTypes(env, types) {
+  const rows = await sbSelect(env, "hb2_jobs", new URLSearchParams({
+    select: "id,job_type,status",
+    job_type: `in.(${types.join(",")})`,
+    status: "in.(queued,running)",
+    limit: "50",
+  })).catch(() => []);
+  return Array.isArray(rows) ? rows.length : 0;
+}
 
 // Stage 49 immediate processing: bounded batches in-request so admin
 // actions complete without cron; extra batches continue via waitUntil.
-async function processJobsNow(env, ctx = null, maxBatches = 6) {
+async function processJobsNow(env, ctx = null, maxBatches = 6, options = {}) {
+  const untilTypes = options.untilTypes ?? null;
+  const cap = untilTypes ? Math.max(maxBatches, 20) : maxBatches;
   let processed = 0;
-  for (let batch = 0; batch < maxBatches; batch += 1) {
+  const byType = {};
+  let remaining = null;
+  for (let batch = 0; batch < cap; batch += 1) {
     const result = await processJobs(env, new Date());
     processed += result.processed ?? 0;
-    if (!result.processed) break;
+    for (const [t, n] of Object.entries(result.by_type ?? {})) {
+      byType[t] = (byType[t] ?? 0) + n;
+    }
+    if (untilTypes) {
+      remaining = await pendingJobTypes(env, untilTypes);
+      if (!remaining) break;
+      if (!result.processed) break; // blocked/backoff: report, never spin
+    } else if (!result.processed) break;
   }
-  if (ctx && typeof ctx.waitUntil === "function") {
+  if (ctx && typeof ctx.waitUntil === "function" && !untilTypes) {
     ctx.waitUntil((async () => {
       for (let batch = 0; batch < 6; batch += 1) {
         const result = await processJobs(env, new Date()).catch(() => ({ processed: 0 }));
@@ -23055,7 +23202,8 @@ async function processJobsNow(env, ctx = null, maxBatches = 6) {
       }
     })());
   }
-  return { processed };
+  return { processed, by_type: byType,
+    remaining_priority_jobs: remaining };
 }
 
 async function matchedSectionHtml(env, auth) {

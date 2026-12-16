@@ -714,7 +714,7 @@ async function main() {
 
   // 9. Health.
   r = await call(env, "/health", { headers: IP(9) });
-  check("health: stage 51", r.text.includes('"stage":51'));
+  check("health: stage 52", r.text.includes('"stage":52'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

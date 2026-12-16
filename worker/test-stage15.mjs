@@ -688,7 +688,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 51", r.text.includes('"stage":51'));
+check("health: stage 52", r.text.includes('"stage":52'));
 
 const css = (await call("/assets/app.css")).text;
 const js = (await call("/assets/app.js")).text;

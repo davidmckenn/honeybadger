@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-051
+Version: HB2-WORKER-SPEC-052
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4225,3 +4225,35 @@ silently.
   health/SW/BUILD_STAGE 50→51; footer assertions inverted (Stages
   31/32/37–50); Stage 8 copied-summary now plain fallback summary.
 - Gates unchanged: send cap 0, no deploy/migration in this stage.
+
+## Stage 52: Fix live zero-post bug — stale lock + job priority (2026-12-16)
+
+Live evidence 2026-12-16 14:05 UTC: Start tapped, 19 active / 18
+trusted sources, audit `discovery_skipped_locked`, sources_run 0,
+posted 0; scraper processed 2 old match_applicant jobs, no scrape
+discovery. Founder screenshots: 0 published / 0 drafts.
+
+- **Stale discovery lock**: stale threshold 30 → **10 minutes**;
+  missing/invalid lock timestamp is stale. Stale locks are stolen
+  automatically for every trigger (compare-and-set on updated_at);
+  Start/scraper pass `forceStaleLock`. Fresh locks are never stolen.
+  Recovery audited `discovery_stale_lock_recovered` with lock age;
+  result page says "Stale engine lock recovered automatically".
+- **Never silent skip**: `runDiscovery` returns
+  `skipped_reason: discovery_locked` + `lock_age_ms`, counts carry
+  the `discovery_locked` diagnostic reason, audit
+  `discovery_skipped_locked` records lock age. Start result page
+  shows the plain reason and the reset instruction.
+- **Reset engine lock** button on Scraper page (Origin + CSRF,
+  audited `engine_lock_reset`) deletes the lock row; Scraper page
+  shows Engine lock status (Free / Held N min / Stale N min).
+- **Job priority**: scrape_run (100) > post_opportunities (90) >
+  discovery_run (80) outrank all other job types regardless of
+  stored priority; priority types are fetched separately so a batch
+  of old high-priority match jobs cannot hide the scrape job.
+  `processJobsNow(untilTypes)` processes bounded batches (≤20) until
+  scrape + poster jobs are done, reporting `by_type` and
+  `remaining_priority_jobs`; enqueue failure is shown, not silent.
+- BUILD_STAGE 52, SW cache hb2-v52-1. Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 51→52 in suites 2-51.
+- Gates unchanged: send cap 0, no deploy/migration/SQL in this stage.

@@ -1365,7 +1365,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 51", r.text.includes('"stage":51'));
+check("health: stage 52", r.text.includes('"stage":52'));
 
 // ---------------------------------------------------------------------------
 
