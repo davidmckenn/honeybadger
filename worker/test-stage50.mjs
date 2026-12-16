@@ -716,7 +716,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 50", r.text.includes('"stage":50'));
+check("health: stage 51", r.text.includes('"stage":51'));
 
 r = await call("/");
 const drawerAt = r.text.indexOf('class="drawer-header"');
@@ -747,8 +747,8 @@ check("languages: English first, Krio second, 19 total, yo/ig/ha removed",
 check("get started: coral full-width, signed out -> /register",
   r.text.includes('class="button-primary get-started-button" href="/register"') &&
   r.text.includes('data-i18n="getStarted">Get Started</span>'));
-check("no GitHub link, no page footer returns",
-  !/github/i.test(r.text) && !r.text.includes("site-footer") &&
+check("no GitHub link, simple footer only (Stage 51)",
+  !/github/i.test(r.text) && r.text.includes("site-footer") &&
   !r.text.includes("Made in Sierra Leone"));
 check("controls order: language/mode row above Get Started, in sidebar bottom",
   r.text.indexOf('class="drawer-controls"') >
@@ -833,11 +833,11 @@ check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
 const workerSource = readFileSync(
   new URL("./worker.js", import.meta.url), "utf8");
 check("source: BUILD_STAGE 46, no GitHub link in shipped markup",
-  workerSource.includes("const BUILD_STAGE = 50;") &&
+  workerSource.includes("const BUILD_STAGE = 51;") &&
   !/href="https:\/\/github\.com/.test(workerSource));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
+check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v51-1"'));
 
 
 // Stage 39 specifics: bare icons, no black pill box / no circle.
@@ -1014,7 +1014,7 @@ check("fix5: light+dark tokens for header/drawer/dropdown",
   css41.includes(':root[data-theme="dark"] .mode-sun { display: inline-flex; }'));
 check("source: BUILD_STAGE 46, SW v44",
   readFileSync(new URL("./worker.js", import.meta.url), "utf8")
-    .includes("const BUILD_STAGE = 50;"));
+    .includes("const BUILD_STAGE = 51;"));
 
 
 

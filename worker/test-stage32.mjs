@@ -675,17 +675,17 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 50", r.text.includes('"stage":50'));
+check("health: stage 51", r.text.includes('"stage":51'));
 
-const FOOTER_MARKERS = ["<footer", "site-footer", "admin-footer",
-  "footer-mascot", "footer-links", "footer-heading", "footer-tagline",
+const FOOTER_MARKERS = ["admin-footer",
+  "footer-mascot", "footer-heading", "footer-tagline",
   "Made in Sierra Leone", "All rights reserved",
   'href="/about"', 'href="/contact"'];
 for (const path of ["/", "/search", "/register", "/sign-in",
   "/opportunities/jobs", "/privacy", "/terms"]) {
   r = await call(path);
-  check(`no footer/company-info band on ${path}`,
-    r.response.status === 200 &&
+  check(`simple footer, no company-info band on ${path} (Stage 51)`,
+    r.response.status === 200 && r.text.includes("site-footer") &&
     FOOTER_MARKERS.every((marker) => !r.text.includes(marker)),
     FOOTER_MARKERS.filter((m) => r.text.includes(m)).join(", "));
 }
@@ -694,7 +694,7 @@ const applicant = seedApplicant();
 grantConsents(applicant, ["ai_processing"]);
 const { headers: applicantHeaders } = await authFor(applicant);
 r = await call("/settings", { headers: applicantHeaders });
-check("settings: no footer; consent Privacy/Terms links remain",
+check("settings: simple footer; consent Privacy/Terms links remain",
   r.response.status === 200 &&
   FOOTER_MARKERS.every((marker) => !r.text.includes(marker)) &&
   r.text.includes('<a href="/privacy">Privacy Policy</a>') &&
@@ -707,8 +707,8 @@ check("register: consent Privacy/Terms links remain",
 const { headers: adminHeaders } = await seedAdmin();
 for (const path of ["/admin", "/admin/sign-in"]) {
   r = await call(path, { headers: adminHeaders });
-  check(`admin ${path}: no footer`,
-    FOOTER_MARKERS.every((marker) => !r.text.includes(marker)));
+  check(`admin ${path}: simple footer only`,
+    r.text.includes("site-footer") && FOOTER_MARKERS.every((marker) => !r.text.includes(marker)));
 }
 
 for (const path of ["/about", "/contact"]) {
@@ -724,15 +724,15 @@ for (const path of ["/privacy", "/terms"]) {
 }
 
 const css = (await call("/assets/app.css")).text;
-check("css: footer tokens/classes deleted",
-  !css.includes("--footer-") && !css.includes(".site-footer") &&
+check("css: simple footer class only",
+  !css.includes("--footer-") && css.includes(".site-footer") &&
   !css.includes(".admin-footer") && !css.includes(".footer-") &&
   !css.includes(".sidebar-footer"));
 const js = (await call("/assets/app.js")).text;
 check("js: no footer references", !js.toLowerCase().includes("footer"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v51-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

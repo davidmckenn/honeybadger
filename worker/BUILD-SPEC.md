@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-050
+Version: HB2-WORKER-SPEC-051
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4185,3 +4185,43 @@ now expect the fixture address; asset suites import
 `preview-upload.py`; ReliefWeb fixture apply email moved to the
 official `reliefweb.int` domain (suites 8, 45-49) under the new
 apply-domain rule. Suites 2-50 total 2,301 checks.
+
+## Stage 51: Simplify + Sierra Leone sources + footer + diagnostics (2026-12-16)
+
+Founder frustration: runs produced nothing on the homepage, setup too
+difficult, sources similar with few Sierra Leone sources, no footer.
+Live diagnosis: pool sources added inactive/unreviewed/untrusted, only
+ReliefWeb active untrusted, discovery items produced zero opportunities
+silently.
+
+- **One-button Start HONEYBADGER** (admin Overview + Scraper page):
+  activates + marks trusted pre-reviewed verified pack sources (inserts
+  if missing), runs discovery + posting agent immediately, renders a
+  plain result page: sources on, checked, found, posted to homepage,
+  drafts waiting, errors, and per-reason diagnostics. Never silent zero.
+- **Sierra Leone pack** (34 entries): government (EPA, HRMO verified;
+  PSC/NASSIT/NRA/SLRSA unverified), universities (Njala, EBK verified;
+  USL/IPAM unverified), mining/private (FG Gold, Sierra Rutile, Orange
+  SL, Africell verified; Leone Rock/Meya/Koidu/Rokel unverified),
+  UN/NGO SL (ReliefWeb SL RSS, UNDP SL, UNICEF SL, WFP SL, CARE
+  verified; CRS/World Vision/Save/PIH/MSF unverified),
+  scholarships/grants (Commonwealth, Mastercard, Erasmus+, DAAD,
+  Fulbright verified; Chevening unverified). Verified = curl
+  200/301/302 on 2026-12-16; unverified clearly named and never
+  auto-activated/trusted.
+- **Diagnostics**: discovery counts carry plain-language reason tallies
+  (inactive, untrusted, extraction failed, invalid, duplicate, domain
+  mismatch, evidence, cap, expired, fetch/robots, posted, draft).
+- **Direct posting**: trusted RSS item without deadline or apply route
+  posts with application_url = official listing link, plain fallback
+  summary, "Deadline not stated" badge. Strict Stage 47/50 checks
+  unchanged otherwise.
+- **Simple footer** every page: HONEYBADGER, category links,
+  Privacy/Terms, © 2026 HONEYBADGER. No company information. (Reverses
+  Stage 32 footer deletion at founder request 2026-12-16.)
+- **Plain admin nav labels**: Start / Scraper, Check drafts, Posted on
+  homepage, Add sources, Search the web, Find opportunities.
+- BUILD_STAGE 51, SW cache hb2-v51-1. Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 50→51; footer assertions inverted (Stages
+  31/32/37–50); Stage 8 copied-summary now plain fallback summary.
+- Gates unchanged: send cap 0, no deploy/migration in this stage.

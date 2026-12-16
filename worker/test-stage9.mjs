@@ -73,7 +73,7 @@ function pngDimensions(path) {
 // --- Health -----------------------------------------------------------------
 
 let r = await call("/health");
-check("health: stage 50", r.text.includes('"stage":50'));
+check("health: stage 51", r.text.includes('"stage":51'));
 
 // --- Manifest ---------------------------------------------------------------
 
@@ -143,7 +143,7 @@ check("sw: no-cache + root scope allowed",
   r.response.headers.get("Cache-Control") === "no-cache" &&
   r.response.headers.get("Service-Worker-Allowed") === "/");
 const sw = r.text;
-check("sw: versioned cache name", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"') &&
+check("sw: versioned cache name", sw.includes('SW_CACHE_VERSION = "hb2-v51-1"') &&
   sw.includes('"honeybadger-static-" + SW_CACHE_VERSION'));
 for (const url of [
   "/offline",

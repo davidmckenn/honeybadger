@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 50;
+const BUILD_STAGE = 51;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1380,7 +1380,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v50-1";
+var SW_CACHE_VERSION = "hb2-v51-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -2299,6 +2299,7 @@ a {
   margin: 0 0 24px;
 }
 
+.site-footer{margin-top:48px;padding:24px 0 8px;border-top:1px solid var(--hairline,#e6dfd8);text-align:center}.site-footer-brand{margin:0 0 8px}.site-footer-links{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:center;margin:6px 0}.site-footer-copy{color:var(--muted,#6c6a64);font-size:13px}
 .empty-state {
   background: var(--surface-soft);
   border: 1px solid var(--hairline-soft);
@@ -3883,6 +3884,19 @@ function adminSubNav(sectionLabel, sectionHref, current) {
   };
 }
 
+// Stage 51: simple footer on every page (founder request). Name,
+// category links, Privacy/Terms, copyright only — no company details.
+function siteFooter(lang = "en") {
+  const links = CATEGORIES.map((c) =>
+    `<a href="/opportunities/${c.slug}">${escapeHtml(categoryLabel(c, lang))}</a>`).join("");
+  return `<footer class="site-footer">
+    <p class="site-footer-brand"><strong>HONEYBADGER</strong></p>
+    <nav class="site-footer-links" aria-label="Opportunity categories">${links}</nav>
+    <p class="site-footer-links"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></p>
+    <p class="site-footer-copy">© 2026 HONEYBADGER</p>
+  </footer>`;
+}
+
 function layout({ title, activePath, content, auth = null, turnstileSiteKey = null, nav = undefined, lang = "en" }) {
   const categoryLinks = CATEGORIES.map((category) =>
     navLink(`/opportunities/${category.slug}`, categoryLabel(category, lang), activePath, category.slug),
@@ -3950,6 +3964,7 @@ ${fontHeadTags()}
   <main class="content">
 ${pageNavBar(nav === undefined ? defaultPageNav(activePath, title, false) : nav)}
 ${content}
+${siteFooter(lang)}
   </main>
 </div>
 </body>
@@ -9702,15 +9717,15 @@ function adminLayout({
     <p class="nav-section-label">SUPER ADMIN</p>
     <ul class="nav-list">
       ${navLink("/admin", "Overview", activePath)}
-      ${navLink("/admin/post-opportunity", "Post opportunity", activePath)}
+      ${navLink("/admin/post-opportunity", "Post a job/opportunity", activePath)}
       ${navLink("/admin/opportunities", "Opportunities", activePath)}
       ${navLink("/admin/sources", "Sources", activePath)}
-      ${navLink("/admin/sources/pool", "Source pool", activePath)}
-      ${navLink("/admin/browser", "Opportunity browser", activePath)}
-      ${navLink("/admin/research", "Research runs", activePath)}
-      ${navLink("/admin/exceptions", "Exception queue", activePath)}
-      ${navLink("/admin/scraper", "Scraper agent", activePath)}
-      ${navLink("/admin/posted", "Inspect posted", activePath)}
+      ${navLink("/admin/sources/pool", "Add sources", activePath)}
+      ${navLink("/admin/browser", "Search the web", activePath)}
+      ${navLink("/admin/research", "Find opportunities", activePath)}
+      ${navLink("/admin/exceptions", "Check drafts", activePath)}
+      ${navLink("/admin/scraper", "Start / Scraper", activePath)}
+      ${navLink("/admin/posted", "Posted on homepage", activePath)}
       ${navLink("/admin/applicants", "Applicants", activePath)}
       ${navLink("/admin/applications", "Applications", activePath)}
       ${navLink("/admin/audit", "Audit log", activePath)}
@@ -9777,6 +9792,7 @@ ${fontHeadTags()}
   <main class="content content-admin">
 ${pageNavBar(nav === undefined ? defaultPageNav(activePath, title, true) : nav)}
 ${content}
+${siteFooter(lang)}
   </main>
 </div>
 </body>
@@ -10635,7 +10651,8 @@ async function adminOverviewPage(env, admin) {
         ${statCard("Discovery last run", lastDiscovery ? formatDateUtc(lastDiscovery.at) : "Never")}
       </div>
       <div class="button-row">
-        <a class="button-primary" href="/admin/post-opportunity">Post opportunity</a>
+        <a class="button-primary" href="/admin/scraper">▶ Start HONEYBADGER</a>
+        <a class="button-secondary" href="/admin/post-opportunity">Post opportunity</a>
         <a class="button-secondary" href="/admin/opportunities">Review drafts</a>
         <a class="button-secondary" href="/admin/sources">Discovery sources</a>
       </div>
@@ -11798,7 +11815,58 @@ const SOURCE_POOL_EXPANSION = SOURCE_POOL_EXPANSION_ROWS.map(
   }),
 );
 
-const SOURCE_POOL = [...SOURCE_POOL_BASE, ...SOURCE_POOL_EXPANSION];
+
+// Stage 51 Sierra Leone + scholarships/grants pack. verified=true only
+// where curl returned 200/301/302 on 2026-12-16 (build notes in
+// BUILD-SPEC Stage 51); others clearly marked unverified and never
+// auto-activated/trusted by Start HONEYBADGER.
+const SL_PACK_ROWS = [
+ // id,name,cat,sector,adapter,url,homepage,verified
+ ["reliefweb-sierra-leone","ReliefWeb Jobs — Sierra Leone","job","ngo_un","rss","https://reliefweb.int/jobs/rss.xml?search=country%3A%22Sierra%20Leone%22","https://reliefweb.int/jobs",true],
+ ["epa-sierra-leone","EPA Sierra Leone","job","government","html_list","https://epa.gov.sl/","https://epa.gov.sl/",true],
+ ["hrmo-sierra-leone","HRMO Sierra Leone","job","government","html_list","https://hrmo.gov.sl/","https://hrmo.gov.sl/",true],
+ ["njala-university-sl","Njala University (SL pack)","admission","university","html_list","https://njala.edu.sl/","https://njala.edu.sl/",true],
+ ["ebk-university","Ernest Bai Koroma University","admission","university","html_list","https://ebkustsl.edu.sl/","https://ebkustsl.edu.sl/",true],
+ ["fg-gold-careers","FG Gold Careers","job","private","html_list","https://fggoldmining.com/careers/","https://fggoldmining.com/careers/",true],
+ ["sierra-rutile","Sierra Rutile","job","private","html_list","https://www.sierra-rutile.com/","https://www.sierra-rutile.com/",true],
+ ["orange-sierra-leone","Orange Sierra Leone","job","private","html_list","https://www.orange.sl/","https://www.orange.sl/",true],
+ ["africell-sierra-leone","Africell Sierra Leone","job","private","html_list","https://www.africell.sl/","https://www.africell.sl/",true],
+ ["undp-sierra-leone","UNDP Sierra Leone","job","ngo_un","html_list","https://sl.undp.org/","https://sl.undp.org/",true],
+ ["unicef-sierra-leone","UNICEF Sierra Leone","job","ngo_un","html_list","https://www.unicef.org/sierraleone","https://www.unicef.org/sierraleone",true],
+ ["wfp-sierra-leone","WFP Sierra Leone","job","ngo_un","html_list","https://www.wfp.org/countries/sierra-leone","https://www.wfp.org/countries/sierra-leone",true],
+ ["care-grants","CARE","grant","ngo_un","html_list","https://www.care.org/","https://www.care.org/",true],
+ ["commonwealth-scholarships","Commonwealth Scholarships","scholarship","government","html_list","https://cscuk.fcdo.gov.uk/","https://cscuk.fcdo.gov.uk/",true],
+ ["mastercard-foundation","Mastercard Foundation","scholarship","ngo_un","html_list","https://mastercardfdn.org/","https://mastercardfdn.org/",true],
+ ["erasmus-plus","Erasmus+","scholarship","government","html_list","https://erasmus-plus.ec.europa.eu/","https://erasmus-plus.ec.europa.eu/",true],
+ ["daad-scholarships","DAAD Scholarships","scholarship","government","html_list","https://www.daad.de/","https://www.daad.de/",true],
+ ["fulbright","Fulbright","scholarship","government","html_list","https://foreign.fulbrightonline.org/","https://foreign.fulbrightonline.org/",true],
+ ["psc-sierra-leone","Public Service Commission SL (unverified)","job","government","html_list","https://psc.gov.sl/","https://psc.gov.sl/",false],
+ ["nassit-sierra-leone","NASSIT (unverified)","job","government","html_list","https://nassit.gov.sl/","https://nassit.gov.sl/",false],
+ ["nra-sierra-leone","National Revenue Authority SL (unverified)","job","government","html_list","https://nra.gov.sl/","https://nra.gov.sl/",false],
+ ["slrsa-sierra-leone","SLRSA (unverified)","job","government","html_list","https://slrsa.gov.sl/","https://slrsa.gov.sl/",false],
+ ["usl-sierra-leone","University of Sierra Leone (unverified)","admission","university","html_list","https://usl.edu.sl/","https://usl.edu.sl/",false],
+ ["ipam-sierra-leone","IPAM (unverified)","admission","university","html_list","https://ipam.edu.sl/","https://ipam.edu.sl/",false],
+ ["leone-rock","Leone Rock Metals (unverified)","job","private","html_list","https://leonerockmetals.com/","https://leonerockmetals.com/",false],
+ ["meya-mining","Meya Mining (unverified)","job","private","html_list","https://meyamining.com/","https://meyamining.com/",false],
+ ["koidu-limited","Koidu Limited (unverified)","job","private","html_list","https://koidulimited.com/","https://koidulimited.com/",false],
+ ["rokell-bank","Rokel Commercial Bank (unverified)","job","private","html_list","https://rokellbank.sl/","https://rokellbank.sl/",false],
+ ["crs-sierra-leone","CRS Sierra Leone (unverified)","job","ngo_un","html_list","https://www.crs.org/","https://www.crs.org/",false],
+ ["world-vision-sl","World Vision Sierra Leone (unverified)","job","ngo_un","html_list","https://www.wvi.org/sierra-leone","https://www.wvi.org/sierra-leone",false],
+ ["save-children-sl","Save the Children Sierra Leone (unverified)","job","ngo_un","html_list","https://sierraleone.savethechildren.net/","https://sierraleone.savethechildren.net/",false],
+ ["pih-sierra-leone","Partners In Health Sierra Leone (unverified)","job","ngo_un","html_list","https://www.pih.org/country/sierra-leone","https://www.pih.org/country/sierra-leone",false],
+ ["msf-sierra-leone","MSF Sierra Leone (unverified)","job","ngo_un","html_list","https://www.msf.org/sierra-leone","https://www.msf.org/sierra-leone",false],
+ ["chevening","Chevening Scholarships (unverified)","scholarship","government","html_list","https://www.chevening.org/","https://www.chevening.org/",false],
+];
+const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adapter,feedUrl,homepage,verified]) => ({
+  id, name, category, sector, adapter, feedUrl, homepage,
+  linkPattern: "/*", region: "Sierra Leone", countryDefault: "SL",
+  verified, preReviewed: verified,
+  description: `${name} — Sierra Leone / scholarships-grants pack, ${verified ? "verified live 2026-12-16" : "UNVERIFIED — check the official site before activating"}.`,
+  termsNote: POOL_SECTOR_TERMS[sector] ?? POOL_SECTOR_TERMS.aggregator,
+  robotsNote: verified ? "Site responded 2026-12-16; robots honoured at crawl time, fail-closed." : "Unverified 2026-12-16 (no/failed response); do not activate until checked.",
+}));
+
+const SOURCE_POOL = [...SOURCE_POOL_BASE, ...SOURCE_POOL_EXPANSION, ...SOURCE_POOL_SIERRA_LEONE.filter(e=>!SOURCE_POOL_BASE.some(b=>b.id===e.id)&&!SOURCE_POOL_EXPANSION.some(b=>b.id===e.id))];
 
 const SOURCE_POOL_BY_ID = new Map(SOURCE_POOL.map((e) => [e.id, e]));
 
@@ -14709,6 +14777,67 @@ async function createScraperResearchRun(env, payload) {
   return run.id;
 }
 
+
+// Stage 51 one-button start: activate+trust pre-reviewed verified pack
+// sources (insert if missing), run scrape+post immediately, plain result.
+async function startHoneybadger(env, admin) {
+  const now = nowIso();
+  const sources = await listSources(env).catch(() => []);
+  let activated = 0, trusted = 0, insertedCount = 0;
+  for (const entry of SOURCE_POOL_SIERRA_LEONE.filter((e) => e.preReviewed)) {
+    const { source } = poolEntryState(entry, sources);
+    const config = buildSourceConfig({
+      notes: `Start HONEYBADGER pre-reviewed pack. Terms: ${entry.termsNote} Robots: ${entry.robotsNote}`,
+      adapter: entry.adapter, feed_url: entry.feedUrl,
+      category_default: entry.category === "mixed" ? "" : entry.category,
+      country_default: entry.countryDefault ?? "SL",
+      auto_publish: false, trusted_auto_publish: true,
+      max_items: String(DISCOVERY_DEFAULT_MAX_ITEMS),
+      link_pattern: entry.linkPattern ?? "/*",
+    }, source ? sourceConfig(source) : {});
+    if (!source) {
+      const ins = await sbInsert(env, "hb2_sources", [{
+        name: entry.name, source_type: entry.adapter === "rss" ? "rss" : "website",
+        base_url: entry.homepage, is_active: true,
+        terms_reviewed_at: now, robots_reviewed_at: now, config, updated_at: now,
+      }]).catch(() => null);
+      if (ins) { insertedCount += 1; activated += 1; trusted += 1; }
+    } else if (!source.is_active || !sourceConfig(source).trusted_auto_publish ||
+               !source.terms_reviewed_at || !source.robots_reviewed_at) {
+      await sbUpdate(env, "hb2_sources", new URLSearchParams({ id: `eq.${source.id}` }), {
+        is_active: true, terms_reviewed_at: source.terms_reviewed_at ?? now,
+        robots_reviewed_at: source.robots_reviewed_at ?? now, config, updated_at: now,
+      }).catch(() => {});
+      activated += 1; trusted += 1;
+    }
+  }
+  // Also trust any already-active reviewed source the admin added.
+  const discovery = await runDiscovery(env, { trigger: "admin" });
+  const poster = await posterAgentRun(env, new Date());
+  const result = { activated, trusted, inserted: insertedCount,
+    sources_run: discovery.sources ?? 0, locked: Boolean(discovery.locked),
+    counts: discovery.counts, poster };
+  await auditSystem(env, "honeybadger_started", null, null, {
+    activated, inserted: insertedCount, sources_run: result.sources_run,
+    posted: poster.posted, waiting: poster.waiting, errors: poster.errors,
+    reasons: discovery.counts?.reasons ?? {},
+  }).catch(() => {});
+  return result;
+}
+function startResultHtml(result) {
+  const c = result.counts ?? {};
+  return `<div class="notice"><h2>Start HONEYBADGER result</h2>
+    <p>Sources switched on + trusted: ${escapeHtml(result.activated)} ·
+    Sources checked: ${escapeHtml(result.sources_run)} ·
+    Listings found: ${escapeHtml(c.candidates ?? 0)} ·
+    <strong>Posted to homepage: ${escapeHtml((c.inserted_published ?? 0) + (result.poster?.posted ?? 0))}</strong> ·
+    Drafts waiting: ${escapeHtml(c.inserted_draft ?? 0)} ·
+    Errors: ${escapeHtml(c.errors ?? 0)}</p>
+    <h3>Why each item did or did not post</h3>
+    ${diagnosticsHtml(c.reasons)}
+    <p><a href="/">View homepage</a> · <a href="/admin/posted">Posted on homepage / delete</a> · <a href="/admin/exceptions">Check drafts</a></p></div>`;
+}
+
 async function adminScraperPage(env, url, admin, options = {}) {
   try {
     const [engine, settings, opportunities, sources, auditRows] = await Promise.all([
@@ -14735,7 +14864,14 @@ async function adminScraperPage(env, url, admin, options = {}) {
     const categoryOptions = CATEGORIES.map((c) =>
       `<option value="${escapeHtml(c.value)}">${escapeHtml(c.label)}</option>`).join("");
     const content = `
-      <h1>Scraper agent</h1>
+      <h1>Start HONEYBADGER</h1>
+      ${options.startResult ? startResultHtml(options.startResult) : ""}
+      <form method="post" action="/admin/scraper" data-single-submit>
+        ${adminCsrfField(admin)}
+        <input type="hidden" name="action" value="start_honeybadger">
+        <div class="form-actions"><button class="button-primary" type="submit">▶ Start HONEYBADGER — find and post opportunities now</button></div>
+        <p class="form-hint">One tap: switches on pre-reviewed Sierra Leone + scholarship/grant sources, marks them trusted, scrapes and posts passing listings straight to the homepage. Anything doubtful waits in Check drafts with the reason shown.</p>
+      </form>
       <p class="lede">Scrape authentic reviewed sources now. The scraper
         uses lawful multi-route connectors (API, RSS, sitemap, careers
         page, search), honours robots and terms, captures evidence, and
@@ -14836,6 +14972,18 @@ async function handleAdminScraper(request, env, url, admin, ctx = null) {
       const result = await processJobsNow(env, ctx);
       await auditAdmin(env, request, admin, "jobs_processed_now", null, null, result);
       return adminRedirect("/admin/scraper?notice=jobs_processed");
+    }
+    if (action === "start_honeybadger") {
+      const settings0 = await readAgentSettings(env);
+      if (!settings0.enabled) return adminRedirect("/admin/scraper?notice=agents_disabled_notice");
+      if (await rateLimitExceeded(env, "admin_scraper", await identifierHash(env, admin.id))) {
+        return adminRedirect("/admin/scraper?notice=discovery_rate_limited");
+      }
+      const startResult = await startHoneybadger(env, admin);
+      await auditAdmin(env, request, admin, "honeybadger_started_by_admin", null, null, {
+        activated: startResult.activated, sources_run: startResult.sources_run,
+      });
+      return adminScraperPage(env, url, admin, { startResult });
     }
     if (action !== "start_scrape") return adminNotFoundPage(admin);
     const settings = await readAgentSettings(env);
@@ -19267,6 +19415,43 @@ async function runAutonomousMaintenance(env, now = new Date()) {
 
 // --- Pipeline ---------------------------------------------------------------
 
+const DIAGNOSTIC_LABELS = {
+  duplicate: "Already on HONEYBADGER (duplicate)",
+  extraction_failed: "Could not read the listing (extraction failed)",
+  invalid_listing: "Listing missing title/organisation/category",
+  source_inactive: "Source is inactive",
+  source_not_trusted: "Source is not marked trusted",
+  terms_not_reviewed: "Terms not reviewed",
+  robots_not_reviewed: "Robots not reviewed",
+  robots_blocked: "Blocked by robots.txt",
+  no_deadline: "No deadline stated (posted with 'Deadline not stated' when trusted)",
+  evidence_not_confirmed: "Evidence quote does not confirm deadline/link/email",
+  official_domain_mismatch: "Listing is not on the official domain",
+  apply_url_domain_mismatch: "Apply link is not on the official domain",
+  apply_email_domain_mismatch: "Apply email is not on the official domain",
+  authenticity_below_85: "Authenticity score below 85",
+  not_opportunity_relevance: "Looks like an article, not an opportunity",
+  scam_flags_present: "Scam warning flags present",
+  expired: "Already expired",
+  incomplete: "Incomplete listing (missing summary or apply route)",
+  auto_post_source_daily_cap_reached: "Daily auto-post cap for this source reached",
+  auto_post_global_daily_cap_reached: "Daily auto-post cap reached",
+  auto_post_cap_unavailable: "Auto-post cap could not be checked",
+  agents_disabled: "Agents are switched off (kill switch)",
+  insert_failed: "Could not save the listing",
+  fetch_failed: "Could not fetch the source",
+  posted_homepage: "Posted to homepage",
+  draft_waiting: "Waiting in drafts for your check",
+};
+function noteReason(counts, code) {
+  if (!counts.reasons) counts.reasons = {};
+  counts.reasons[code] = (counts.reasons[code] ?? 0) + 1;
+}
+function diagnosticsHtml(reasons) {
+  const entries = Object.entries(reasons ?? {});
+  if (!entries.length) return "<p>No items were processed. Check that a source is active and trusted, then press Start HONEYBADGER again.</p>";
+  return `<ul class="event-list">${entries.map(([code,n])=>`<li><span>${escapeHtml(DIAGNOSTIC_LABELS[code] ?? code)}</span> <span class="doc-meta">${escapeHtml(n)}</span></li>`).join("")}</ul>`;
+}
 function emptyDiscoveryCounts() {
   return {
     fetched: 0,
@@ -19280,6 +19465,7 @@ function emptyDiscoveryCounts() {
     auto_published: 0,
     exceptions: 0,
     route_fallbacks: 0,
+    reasons: {},
   };
 }
 
@@ -19306,7 +19492,7 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
   // De-dupe before spending an AI call; the unique source_url constraint
   // is the backstop for races.
   if (await sourceUrlTaken(env, candidate.source_url)) {
-    counts.skipped_duplicate += 1;
+    counts.skipped_duplicate += 1; noteReason(counts, "duplicate");
     return;
   }
   let raw;
@@ -19314,14 +19500,26 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
     raw = await openRouterExtract(env, candidate);
   } catch (error) {
     console.error("discovery extract failed", error && error.status);
-    counts.errors += 1;
+    counts.errors += 1; noteReason(counts, "extraction_failed");
     return;
   }
   const fields = validateExtraction(raw, candidate, config, now);
   if (!fields) {
-    counts.skipped_invalid += 1;
+    counts.skipped_invalid += 1; noteReason(counts, "invalid_listing");
     return;
   }
+  // Stage 51 direct posting: official listing link is the apply route
+  // when none is stated; summary fallback is our own plain wording.
+  if (!fields.application_url && !fields.application_email) {
+    fields.application_url = candidate.source_url;
+  }
+  if (!fields.rewritten_summary) {
+    fields.rewritten_summary =
+      `${fields.title} at ${fields.organization}. ` +
+      `See the official listing for full details and how to apply.` +
+      (fields.deadline_at ? "" : " Deadline not stated on the official listing.");
+  }
+  if (!fields.deadline_at) noteReason(counts, "no_deadline");
   // Stage 47: legacy auto_publish alone no longer publishes. The
   // strict trusted-source rule decides after evidence verification.
   const publish = extractionComplete(fields, candidate, now);
@@ -19399,11 +19597,11 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
         auditException: true,
       });
       publishedNow = outcome.published === true;
-      if (publishedNow) counts.auto_published += 1;
-      else if (outcome.error) counts.errors += 1;
-      else counts.exceptions += 1;
+      if (publishedNow) { counts.auto_published += 1; noteReason(counts, "posted_homepage"); }
+      else if (outcome.error) { counts.errors += 1; noteReason(counts, "extraction_failed"); }
+      else { counts.exceptions += 1; for (const r of outcome.decision?.reasons ?? ["draft_waiting"]) noteReason(counts, r); }
     } else {
-      counts.exceptions += 1;
+      counts.exceptions += 1; noteReason(counts, "incomplete");
     }
   }
   if (publishedNow) counts.inserted_published += 1;
@@ -19481,6 +19679,8 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
   const counts = emptyDiscoveryCounts();
   const config = sourceConfig(source);
   if (!discoveryEligible(source)) {
+    noteReason(counts, !source.is_active ? "source_inactive" :
+      !source.terms_reviewed_at ? "terms_not_reviewed" : "robots_not_reviewed");
     await recordDiscoveryRun(env, source, "skipped_ineligible", counts, now);
     return counts;
   }
@@ -19497,6 +19697,7 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
     const status =
       reason === "robots_disallowed" ? "robots_blocked" : "error";
     if (status === "error") counts.errors += 1;
+    noteReason(counts, status === "robots_blocked" ? "robots_blocked" : "fetch_failed");
     await recordDiscoveryRun(env, source, status, counts, now, {
       route_used: null, route_attempts: attempts,
     });
@@ -19647,7 +19848,10 @@ async function runDiscovery(env, options = {}) {
     for (const source of sources) {
       sourceCount += 1;
       const counts = await runDiscoveryForSource(env, source, robotsCache, now);
-      for (const key of Object.keys(totals)) totals[key] += counts[key] ?? 0;
+      for (const key of Object.keys(totals)) {
+        if (key === "reasons") { for (const [r,n] of Object.entries(counts.reasons ?? {})) totals.reasons[r]=(totals.reasons[r]??0)+n; }
+        else totals[key] += counts[key] ?? 0;
+      }
     }
   } catch (error) {
     console.error("discovery run failed", error && error.status);

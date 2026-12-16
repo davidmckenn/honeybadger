@@ -675,15 +675,15 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 50", r.text.includes('"stage":50'));
+check("health: stage 51", r.text.includes('"stage":51'));
 
 // Stage 32: no footer anywhere on applicant pages.
 for (const path of ["/", "/search", "/register", "/sign-in"]) {
   r = await call(path);
-  check(`no footer on ${path}`,
+  check(`simple footer on ${path} (Stage 51)`,
     r.response.status === 200 &&
-    !r.text.includes("<footer") &&
-    !r.text.includes("site-footer") &&
+    r.text.includes("<footer") &&
+    r.text.includes("site-footer") &&
     !r.text.includes("Made in Sierra Leone") &&
     !r.text.includes("All rights reserved") &&
     !r.text.includes('href="/about"') &&
@@ -703,12 +703,12 @@ const applicant = seedApplicant();
 grantConsents(applicant, ["ai_processing"]);
 const { headers: applicantHeaders } = await authFor(applicant);
 r = await call("/settings", { headers: applicantHeaders });
-check("settings: consent section links Privacy + Terms, no footer",
+check("settings: consent section links Privacy + Terms, simple footer",
   r.response.status === 200 &&
   r.text.includes('id="consents"') &&
   r.text.includes('<a href="/privacy">Privacy Policy</a>') &&
   r.text.includes('<a href="/terms">Terms of Use</a>') &&
-  !r.text.includes("<footer"));
+  r.text.includes("<footer"));
 
 // Privacy/Terms retained as consent-linked legal pages.
 const legalExpectations = {
@@ -725,11 +725,11 @@ const legalExpectations = {
 };
 for (const [path, phrases] of Object.entries(legalExpectations)) {
   r = await call(path);
-  check(`legal page ${path}: 200 + nav + no footer + key copy`,
+  check(`legal page ${path}: 200 + nav + simple footer + key copy`,
     r.response.status === 200 &&
     r.text.includes('class="page-nav"') &&
     r.text.includes('aria-label="Back to home"') &&
-    !r.text.includes("<footer") &&
+    r.text.includes("<footer") &&
     !r.text.includes('href="/contact"') &&
     phrases.every((phrase) => r.text.includes(phrase)),
     phrases.filter((phrase) => !r.text.includes(phrase)).join(", "));
@@ -746,20 +746,20 @@ for (const path of ["/about", "/contact"]) {
 // Admin: no footer at all.
 const { headers: adminHeaders } = await seedAdmin();
 r = await call("/admin", { headers: adminHeaders });
-check("admin: no footer, no copyright line",
+check("admin: simple footer, copyright name only",
   r.response.status === 200 &&
-  !r.text.includes("<footer") &&
+  r.text.includes("<footer") && r.text.includes("© 2026 HONEYBADGER") &&
   !r.text.includes("admin-footer") &&
   !r.text.includes("All rights reserved"));
 
 // CSS: no footer rules/tokens.
 const css = (await call("/assets/app.css")).text;
-check("css: no footer tokens or classes",
-  !css.includes("--footer-") && !css.includes(".site-footer") &&
+check("css: simple footer class only",
+  !css.includes("--footer-") && css.includes(".site-footer") &&
   !css.includes(".admin-footer") && !css.includes(".footer-"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v51-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

@@ -1023,8 +1023,9 @@ async function main() {
   check("ai validation: http application_url rejected",
     byTitle("Http Url")?.application_url === null &&
       byTitle("Http Url")?.application_email === "d@health.example.org");
-  check("ai validation: copied summary dropped to incomplete draft",
-    byTitle("Copied Summary")?.rewritten_summary === null &&
+  check("ai validation: copied summary replaced by plain fallback (Stage 51)",
+    Boolean(byTitle("Copied Summary")?.rewritten_summary) &&
+      !byTitle("Copied Summary").rewritten_summary.includes("exact sentence was copied") &&
       byTitle("Copied Summary")?.status === "draft");
 
   // Auto-publish: complete publishes, incomplete drafts (same source).
@@ -1562,7 +1563,7 @@ async function main() {
 
   // Health + CSP.
   r = await call("/health");
-  check("health: stage 50", r.text.includes('"stage":50'));
+  check("health: stage 51", r.text.includes('"stage":51'));
   r = await call("/");
   const csp = r.response.headers.get("content-security-policy") ?? "";
   check("csp: no inline allowances, https images for logos",
