@@ -17,6 +17,7 @@ import worker from "./worker.js";
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -674,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 // Stage 32: no footer anywhere on applicant pages.
 for (const path of ["/", "/search", "/register", "/sign-in"]) {
@@ -716,11 +717,11 @@ const legalExpectations = {
     "trusted service companies", "AI processing",
     "profile photo", "not antivirus-scanned",
     "Self-service account", "hashed identifiers",
-    "mailto:abudavidmckenn5@gmail.com"],
+    "mailto:admin@example.invalid"],
   "/terms": ["Terms of Use", "Last updated 15 December 2026",
     "never submit an application", "No guarantee of selection",
     "verify the details on the organisation", "Acceptable use",
-    "mailto:abudavidmckenn5@gmail.com"],
+    "mailto:admin@example.invalid"],
 };
 for (const [path, phrases] of Object.entries(legalExpectations)) {
   r = await call(path);
@@ -758,7 +759,7 @@ check("css: no footer tokens or classes",
   !css.includes(".admin-footer") && !css.includes(".footer-"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v49-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

@@ -17,6 +17,7 @@ import worker from "./worker.js";
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -674,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 r = await call("/");
 check("home: no opening hero/canvas/fallback/toggle markup",
@@ -726,7 +727,7 @@ check("js: no tap mascot effects return",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot",
-  sw.includes('SW_CACHE_VERSION = "hb2-v49-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v50-1"') &&
   sw.includes('"/assets/mascot.png"'));
 
 check("gates: cap untouched at 0, no email sent",

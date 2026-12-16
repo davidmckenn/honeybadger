@@ -11,9 +11,12 @@
 
 import { readFileSync } from "node:fs";
 import worker from "./worker.js";
+import { ensureTestAssets } from "./test-assets.mjs";
+ensureTestAssets(); // Stage 50 fresh-clone placeholders if assets absent
 
 const BASE_ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -70,7 +73,7 @@ function pngDimensions(path) {
 // --- Health -----------------------------------------------------------------
 
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 // --- Manifest ---------------------------------------------------------------
 
@@ -140,7 +143,7 @@ check("sw: no-cache + root scope allowed",
   r.response.headers.get("Cache-Control") === "no-cache" &&
   r.response.headers.get("Service-Worker-Allowed") === "/");
 const sw = r.text;
-check("sw: versioned cache name", sw.includes('SW_CACHE_VERSION = "hb2-v49-1"') &&
+check("sw: versioned cache name", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"') &&
   sw.includes('"honeybadger-static-" + SW_CACHE_VERSION'));
 for (const url of [
   "/offline",

@@ -17,6 +17,7 @@ import worker from "./worker.js";
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -679,7 +680,7 @@ const noBrands = (text) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 r = await call("/privacy");
 check("privacy: 200, no Service providers section",
@@ -701,7 +702,7 @@ check("privacy: key points retained (consent, documents, rights)",
   r.text.includes("Self-service account") &&
   r.text.includes("hashed identifiers") &&
   r.text.includes("revoke in Settings") &&
-  r.text.includes("mailto:abudavidmckenn5@gmail.com"));
+  r.text.includes("mailto:admin@example.invalid"));
 
 r = await call("/terms");
 check("terms: 200, zero provider brand names",
@@ -739,7 +740,7 @@ for (const path of ["/about", "/contact"]) {
 }
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v49-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

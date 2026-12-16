@@ -17,6 +17,7 @@ import worker from "./worker.js";
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -677,7 +678,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 r = await call("/");
 const drawerAt = r.text.indexOf('class="drawer-header"');
@@ -794,11 +795,11 @@ check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
 const workerSource = readFileSync(
   new URL("./worker.js", import.meta.url), "utf8");
 check("source: BUILD_STAGE 42, no GitHub link in shipped markup",
-  workerSource.includes("const BUILD_STAGE = 49;") &&
+  workerSource.includes("const BUILD_STAGE = 50;") &&
   !/href="https:\/\/github\.com/.test(workerSource));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v39", sw.includes('SW_CACHE_VERSION = "hb2-v49-1"'));
+check("sw: cache v39", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
 
 
 // Stage 38 specifics: pill/dropdown exact format + rearrangement.

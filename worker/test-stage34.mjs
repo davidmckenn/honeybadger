@@ -17,6 +17,7 @@ import worker from "./worker.js";
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -687,7 +688,7 @@ function topbarOrderOk(html, homeHref, brandText) {
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 r = await call("/");
 check("applicant topbar: brand before hamburger",
@@ -746,7 +747,7 @@ check("js: closed drawer inert at all sizes (Stage 41)",
   !js.includes("drawerQuery"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v49-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

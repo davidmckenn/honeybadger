@@ -231,6 +231,7 @@ globalThis.fetch = mockFetch;
 
 const BASE_ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -627,7 +628,7 @@ async function main() {
 
   // 19. Health reports the current build stage (updated in Stage 4).
   r = await call(env, "/health", { headers: IP(51) });
-  check("health: stage 49", r.text.includes('"stage":49'));
+  check("health: stage 50", r.text.includes('"stage":50'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

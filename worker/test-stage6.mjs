@@ -416,6 +416,7 @@ globalThis.fetch = mockFetch;
 
 const BASE_ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -727,7 +728,7 @@ function eventsFor(applicationId, eventType = null) {
     ctx,
   );
   const text = await response.text();
-  check("health: stage 49", text.includes('"stage":49'));
+  check("health: stage 50", text.includes('"stage":50'));
 }
 
 // Cap 0 (production state): the pipeline is inert. The batch stops at the

@@ -16,6 +16,7 @@ import worker from "./worker.js";
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -566,7 +567,7 @@ const referenceFor = (id) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 r = await call("/webhooks/email-inbound", { json: { from: "a@b.example", subject: "x", text: "y" } });
 check("inbound: 404 while secret binding unset", r.response.status === 404);
 

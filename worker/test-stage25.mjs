@@ -14,9 +14,12 @@
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import worker from "./worker.js";
+import { ensureTestAssets } from "./test-assets.mjs";
+ensureTestAssets(); // Stage 50 fresh-clone placeholders if assets absent
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -705,7 +708,7 @@ function pngInfo(path) {
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 const mascot = pngInfo("./assets/mascot.png");
 check("asset: mascot.png 512 transparent (palette+tRNS or RGBA)",
@@ -777,7 +780,7 @@ check("detail: fellowship abroad carries no mascot context (backpack removed)",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot, no sprites",
-  sw.includes('SW_CACHE_VERSION = "hb2-v49-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v50-1"') &&
   sw.includes("/assets/mascot.png") &&
   !sw.includes("mascot-sprite") &&
   !sw.includes("mascot-states"));

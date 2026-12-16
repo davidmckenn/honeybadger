@@ -15,9 +15,12 @@
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import worker from "./worker.js";
+import { ensureTestAssets } from "./test-assets.mjs";
+ensureTestAssets(); // Stage 50 fresh-clone placeholders if assets absent
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -688,7 +691,7 @@ import { readFileSync, statSync, existsSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 const css = (await call("/assets/app.css")).text;
 const js = (await call("/assets/app.js")).text;
@@ -757,7 +760,7 @@ check("sw: precaches static mascot only, no sprite",
   !r.text.includes("mascot-states") &&
   r.text.includes('"/assets/mascot.png"') &&
   !r.text.includes("honeybadger-logo.png") &&
-  r.text.includes('SW_CACHE_VERSION = "hb2-v49-1"'));
+  r.text.includes('SW_CACHE_VERSION = "hb2-v50-1"'));
 
 // Favicon / PWA icons unchanged (static files still referenced).
 r = await call("/manifest.webmanifest");

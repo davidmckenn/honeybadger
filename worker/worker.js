@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 49;
+const BUILD_STAGE = 50;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -345,9 +345,17 @@ const OPTIONAL_OPPORTUNITY_COLUMNS = [
 // only ever fetches admin-configured sources that are active with both
 // terms and robots review recorded. Caps are hard limits, not defaults
 // an admin form can raise past the maximum.
-const DISCOVERY_USER_AGENT =
-  "HONEYBADGER/1.0 (+https://honeybadger-api.abudavidmckenn5.workers.dev; " +
-  "contact abudavidmckenn5@gmail.com)";
+// Stage 50: admin/contact email lives in the ADMIN_EMAIL Worker
+// binding, never hardcoded in code. No fallback address in source.
+function adminEmail(env) {
+  const value = String(env?.ADMIN_EMAIL ?? "").trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : null;
+}
+function discoveryUserAgent(env) {
+  const contact = adminEmail(env);
+  return "HONEYBADGER/1.0 (opportunity discovery crawler" +
+    (contact ? `; contact ${contact}` : "") + ")";
+}
 const DISCOVERY_UA_TOKEN = "honeybadger";
 const DISCOVERY_ADAPTERS = ["api", "rss", "reliefweb", "sitemap", "html_list", "search"];
 const DISCOVERY_ADAPTER_LABELS = {
@@ -363,6 +371,29 @@ const DISCOVERY_ADAPTER_LABELS = {
 // every route and login/CAPTCHA/paywall walls are never bypassed.
 const SOURCE_ROUTE_ORDER = ["api", "rss", "sitemap", "html_list", "search"];
 const AUTONOMOUS_AUTHENTICITY_MIN = 85;
+// Stage 50 (Claude review gaps): apply route must belong to the
+// official/trusted domain, an admin-listed apply domain for that
+// source (config.apply_domains), or a known applicant-tracking
+// system (ATS) domain below. Anything else is a draft exception —
+// a swapped contact on a trusted listing can never auto-post.
+const KNOWN_ATS_DOMAINS = [
+  "greenhouse.io", "lever.co", "workable.com", "smartrecruiters.com",
+  "ashbyhq.com", "bamboohr.com", "jazzhr.com", "myworkdayjobs.com",
+  "icims.com", "taleo.net", "successfactors.com", "dayforcehcm.com",
+  "recruitee.com", "breezy.hr", "personio.com", "applytojob.com",
+  "jobvite.com", "zohorecruit.com", "oraclecloud.com", "workday.com",
+];
+// Stage 50 auto-post daily caps (UTC day, counted from
+// opportunity_auto_published audit events): per source default 5
+// (founder spec), admin-set per source (1-20); global default 100,
+// admin may only narrow it (1-100). Exceeding either leaves a
+// draft exception. 3+ corrections/takedowns from one source
+// auto-remove its trusted flag and notify the admin (Stage 50).
+const AUTO_POST_SOURCE_DAILY_CAP_DEFAULT = 5;
+const SOURCE_CORRECTION_TRUSTED_REMOVAL_THRESHOLD = 3;
+const AUTO_POST_SOURCE_DAILY_CAP_MAX = 20;
+const AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT = 100;
+const AUTO_POST_GLOBAL_DAILY_CAP_MAX = 100;
 const DISCOVERY_DEFAULT_MAX_ITEMS = 20;
 const DISCOVERY_MAX_ITEMS_CAP = 50;
 const DISCOVERY_FETCH_TIMEOUT_MS = 10000;
@@ -1349,7 +1380,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v49-1";
+var SW_CACHE_VERSION = "hb2-v50-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -6830,6 +6861,7 @@ const NOTICE_MESSAGES = {
     "posted on the homepage; the rest wait in Inspect posted / exceptions.",
   jobs_processed:
     "Queued agent jobs processed now. Check engine status below.",
+  global_cap_saved: "Global auto-post daily cap saved.",
   posted_deleted:
     "Opportunity deleted/withdrawn by admin and recorded in the audit log.",
   posted_updated: "Posted item action saved and recorded in the audit log.",
@@ -6897,6 +6929,7 @@ const SUCCESS_ADMIN_NOTICE_CODES = new Set([
   "research_cancelled",
   "scraper_done",
   "jobs_processed",
+  "global_cap_saved",
   "posted_deleted",
   "posted_updated",
   "profile_saved",
@@ -10675,6 +10708,17 @@ function sourceNotes(source) {
 // admin-set trusted flag (default off); routes holds optional
 // per-route URLs/query. last_run_* are written by the discovery
 // engine and preserved across admin edits.
+// Stage 50: admin-listed extra apply domains for one source
+// (comma/space separated bare domains). Narrow: only ever widens
+// the apply-route check for that source, set by the admin alone.
+function parseApplyDomains(value) {
+  const raw = Array.isArray(value) ? value.join(",") : String(value ?? "");
+  return [...new Set(raw.toLowerCase().split(/[\s,;]+/)
+    .map((d) => d.replace(/^https?:\/\//, "").replace(/^www\./, "")
+      .split("/")[0].trim())
+    .filter((d) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)))].slice(0, 10);
+}
+
 function sourceDiscoveryValues(source) {
   const config = sourceConfig(source);
   return {
@@ -10702,6 +10746,13 @@ function sourceDiscoveryValues(source) {
         : String(config.max_items),
     link_pattern:
       typeof config.link_pattern === "string" ? config.link_pattern : "",
+    auto_post_daily_cap:
+      config.auto_post_daily_cap === undefined ||
+      config.auto_post_daily_cap === null
+        ? String(AUTO_POST_SOURCE_DAILY_CAP_DEFAULT)
+        : String(config.auto_post_daily_cap),
+    apply_domains: Array.isArray(config.apply_domains)
+      ? config.apply_domains.join(", ") : "",
   };
 }
 
@@ -10720,6 +10771,8 @@ function buildSourceConfig(values, existingConfig = {}) {
     delete config.routes;
     delete config.max_items;
     delete config.link_pattern;
+    delete config.auto_post_daily_cap;
+    delete config.apply_domains;
     return config;
   }
   config.adapter = values.adapter;
@@ -10746,6 +10799,12 @@ function buildSourceConfig(values, existingConfig = {}) {
   if (Object.keys(routes).length) config.routes = routes;
   else delete config.routes;
   config.max_items = Number.parseInt(values.max_items, 10);
+  config.auto_post_daily_cap =
+    Number.parseInt(values.auto_post_daily_cap, 10) ||
+    AUTO_POST_SOURCE_DAILY_CAP_DEFAULT;
+  const applyDomains = parseApplyDomains(values.apply_domains);
+  if (applyDomains.length) config.apply_domains = applyDomains;
+  else delete config.apply_domains;
   if (values.link_pattern) config.link_pattern = values.link_pattern;
   else delete config.link_pattern;
   return config;
@@ -10797,6 +10856,8 @@ function validateSourceInput(form) {
     search_query: String(form.get("search_query") ?? "").trim().slice(0, 200),
     max_items: String(form.get("max_items") ?? "").trim(),
     link_pattern: String(form.get("link_pattern") ?? "").trim(),
+    auto_post_daily_cap: String(form.get("auto_post_daily_cap") ?? "").trim(),
+    apply_domains: String(form.get("apply_domains") ?? "").trim().slice(0, 500),
   };
   const errors = [];
   if (!values.name) errors.push("Source name is required.");
@@ -10869,6 +10930,20 @@ function validateSourceInput(form) {
     errors.push(
       `Max items per run must be a whole number from 1 to ${DISCOVERY_MAX_ITEMS_CAP}.`,
     );
+  }
+  if (!values.auto_post_daily_cap) {
+    values.auto_post_daily_cap = String(AUTO_POST_SOURCE_DAILY_CAP_DEFAULT);
+  }
+  const autoPostCap = Number(values.auto_post_daily_cap);
+  if (!Number.isInteger(autoPostCap) || autoPostCap < 1 ||
+      autoPostCap > AUTO_POST_SOURCE_DAILY_CAP_MAX) {
+    errors.push(
+      `Auto-post daily cap per source must be a whole number from 1 to ${AUTO_POST_SOURCE_DAILY_CAP_MAX} (admin can only narrow it).`,
+    );
+  }
+  if (values.apply_domains &&
+      parseApplyDomains(values.apply_domains).length === 0) {
+    errors.push("Extra apply domains must be bare domains, e.g. careers.example.org.");
   }
   if (values.link_pattern.length > 200) {
     errors.push("Link pattern must be 200 characters or fewer.");
@@ -10999,6 +11074,22 @@ function sourceFormFields(values, idPrefix) {
             type="number" min="1" max="${DISCOVERY_MAX_ITEMS_CAP}" step="1"
             value="${escapeHtml(values.max_items ?? DISCOVERY_DEFAULT_MAX_ITEMS)}">
         </div>
+        <div class="form-field">
+          <label class="form-label" for="${idPrefix}-auto-post-cap">Auto-post daily cap for this source (1–${AUTO_POST_SOURCE_DAILY_CAP_MAX})</label>
+          <input class="form-input" id="${idPrefix}-auto-post-cap" name="auto_post_daily_cap"
+            type="number" min="1" max="${AUTO_POST_SOURCE_DAILY_CAP_MAX}" step="1"
+            value="${escapeHtml(values.auto_post_daily_cap ?? AUTO_POST_SOURCE_DAILY_CAP_DEFAULT)}">
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="${idPrefix}-apply-domains">Extra apply domains (optional, comma separated)</label>
+          <input class="form-input" id="${idPrefix}-apply-domains" name="apply_domains"
+            type="text" maxlength="500" placeholder="careers.example.org"
+            value="${escapeHtml(values.apply_domains ?? "")}">
+          <p class="form-note">Apply link/email domains must match this
+            source's official domain, a domain listed here, or a known
+            applicant-tracking system (Greenhouse, Lever, Workable and
+            similar). Anything else waits as a draft exception.</p>
+        </div>
         <label class="form-check">
           <input type="checkbox" name="auto_publish" value="yes"${checked(values.auto_publish)}>
           <span>Auto-publish complete items</span>
@@ -11009,7 +11100,8 @@ function sourceFormFields(values, idPrefix) {
         </label>
         <p class="form-note">Autonomous posting publishes without review
           only when every strict rule passes: active, terms and robots
-          reviewed, trusted, official domain, confirmed evidence,
+          reviewed, trusted, official domain (listing and apply route),
+          deep-confirmed evidence, daily auto-post caps,
           authenticity at least 85, real opportunity relevance, zero
           scam flags and not expired. Everything else waits in the
           exception queue. Legacy auto-publish alone no longer publishes.</p>
@@ -13638,8 +13730,12 @@ async function handleOpportunityTransition(request, env, url, admin, id, action)
     await auditAdmin(env, request, admin, auditAction, "opportunity", id, {
       from_status: opportunity.status,
       to_status: patch.status,
+      source_id: opportunity.source_id ?? null,
       ...evidenceAudit,
     });
+    if (action !== "publish") {
+      await maybeAutoRemoveTrusted(env, opportunity.source_id);
+    }
     if (action === "publish") {
       await emit(env, "opportunity_published", { opportunity_id: id });
     }
@@ -14274,6 +14370,12 @@ const EXCEPTION_REASON_LABELS = {
   scam_flags_present: "Scam flags present",
   expired: "Expired",
   incomplete: "Incomplete details",
+  apply_url_domain_mismatch: "Apply link domain not official/ATS",
+  apply_email_domain_mismatch: "Apply email domain not official/ATS",
+  auto_post_source_daily_cap_reached: "Source daily auto-post cap reached",
+  auto_post_global_daily_cap_reached: "Global daily auto-post cap reached",
+  auto_post_cap_unavailable: "Auto-post cap count unavailable (held)",
+  posting_evaluation_error: "Posting evaluation error — see audit",
 };
 
 async function adminExceptionsPage(env, url, admin) {
@@ -14291,7 +14393,7 @@ async function adminExceptionsPage(env, url, admin) {
         listSources(env),
         sbSelect(env, "hb2_audit_logs", new URLSearchParams({
           select: "id,created_at,action,details",
-          action: "in.(opportunity_auto_published,opportunity_auto_unpublished,opportunity_marked_stale,autonomous_maintenance)",
+          action: "in.(opportunity_auto_published,opportunity_auto_unpublished,opportunity_marked_stale,autonomous_maintenance,opportunity_auto_publish_error,poster_agent_run,source_trusted_auto_removed)",
           order: "created_at.desc", limit: "20",
         })).catch(() => []),
         readAgentSettings(env),
@@ -14305,8 +14407,9 @@ async function adminExceptionsPage(env, url, admin) {
         source, opportunity,
         text: opportunity.rewritten_summary ?? "",
       }).catch(() => ({
-        ok: false, reasons: ["evidence_not_confirmed"], score: 0,
+        ok: false, reasons: ["posting_evaluation_error"], score: 0,
         warnings: [], relevance: { relevance_kind: "uncertain" },
+        error: true,
       }));
       evaluated.push({ opportunity, source, decision });
     }
@@ -14317,6 +14420,11 @@ async function adminExceptionsPage(env, url, admin) {
         .localeCompare(String(b.opportunity.deadline_at ?? "9999")));
     const autoPublished = (Array.isArray(auditRows) ? auditRows : [])
       .filter((row) => row.action === "opportunity_auto_published");
+    const postingErrors = (Array.isArray(auditRows) ? auditRows : [])
+      .filter((row) => row.action === "opportunity_auto_publish_error");
+    const trustedRemoved = (Array.isArray(auditRows) ? auditRows : [])
+      .filter((row) => row.action === "source_trusted_auto_removed");
+    const evaluationErrors = evaluated.filter((e) => e.decision.error).length;
     const rowsHtml = evaluated.length
       ? `<div class="admin-table-wrap"><table class="admin-table">
           <thead><tr><th>Opportunity</th><th>Risk</th><th>Why it waits</th><th>Actions</th></tr></thead>
@@ -14368,7 +14476,11 @@ async function adminExceptionsPage(env, url, admin) {
       <p class="form-note">Agents ${settings.enabled ? "on" : "off (kill switch: autonomy paused)"}
         · ${escapeHtml(evaluated.length)} exception(s)
         · ${escapeHtml(autoPublished.length)} recent auto-publish event(s)
+        · ${escapeHtml(postingErrors.length + evaluationErrors)} posting error(s) (distinct from waiting)
+        · global auto-post cap ${escapeHtml(settings.autoPostGlobalDailyCap ?? AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT)}/day
         · send cap and applicant approval gates unchanged.</p>
+      ${trustedRemoved.length ? `<div class="notice"><p>Trusted flag auto-removed from ${escapeHtml(trustedRemoved.length)} source(s) after 3+ corrections/takedowns — see audit below. Re-mark trusted only after checking the source.</p></div>` : ""}
+      ${postingErrors.length ? `<div class="notice"><p>${escapeHtml(postingErrors.length)} recent posting error(s). These are failures, not waiting items — see Auto-publish audit.</p></div>` : ""}
       <form method="post" action="/admin/exceptions" data-single-submit>
         ${adminCsrfField(admin)}
         <button class="button-secondary" type="submit" name="action" value="run_maintenance">Run self-healing check now</button>
@@ -14408,11 +14520,15 @@ async function handleAdminExceptionsAction(request, env, url, admin) {
     if (action === "unpublish") {
       const id = String(form.get("opportunity_id") ?? "");
       if (!UUID_PATTERN.test(id)) return adminNotFoundPage(admin);
+      const takenDown = await findAdminOpportunity(env, id).catch(() => null);
       await sbUpdate(env, "hb2_opportunities",
         new URLSearchParams({ id: `eq.${id}`, status: "eq.published" }),
         { status: "draft", published_at: null, updated_at: nowIso() });
       await auditAdmin(env, request, admin, "opportunity_unpublished",
-        "opportunity", id, { via: "exception_queue" });
+        "opportunity", id, {
+          via: "exception_queue", source_id: takenDown?.source_id ?? null,
+        });
+      await maybeAutoRemoveTrusted(env, takenDown?.source_id);
       return adminRedirect("/admin/exceptions?notice=exceptions_updated");
     }
     if (action === "pause_source" || action === "trusted_toggle") {
@@ -14467,20 +14583,86 @@ async function engineStatus(env) {
   return { byStatus: tallyBy(rows, "status"), byType: tallyBy(rows, "job_type"), total: rows.length };
 }
 
+// Stage 50 founder spec: 3+ corrections/takedowns from one source
+// (admin delete/unpublish, system stale-marking) auto-remove its
+// trusted flag and notify the admin (email to ADMIN_EMAIL binding
+// when set, plus audit + admin-page banner). Best-effort: a notify
+// failure never blocks the takedown itself.
+async function maybeAutoRemoveTrusted(env, sourceId) {
+  if (!sourceId) return { removed: false, corrections: 0 };
+  try {
+    const source = await findSource(env, sourceId);
+    if (!source || sourceConfig(source).trusted_auto_publish !== true) {
+      return { removed: false, corrections: 0 };
+    }
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
+      .toISOString();
+    const rows = await sbSelect(env, "hb2_audit_logs", new URLSearchParams({
+      select: "id,created_at,action,details",
+      action: "in.(opportunity_deleted_by_admin,opportunity_unpublished,opportunity_archived,opportunity_marked_stale)",
+      created_at: `gte.${since}`,
+      order: "created_at.desc", limit: "500",
+    }));
+    const corrections = (Array.isArray(rows) ? rows : [])
+      .filter((row) => row.details?.source_id === sourceId).length;
+    if (corrections < SOURCE_CORRECTION_TRUSTED_REMOVAL_THRESHOLD) {
+      return { removed: false, corrections };
+    }
+    const config = { ...sourceConfig(source), trusted_auto_publish: false };
+    await sbUpdate(env, "hb2_sources",
+      new URLSearchParams({ id: `eq.${sourceId}` }),
+      { config, updated_at: nowIso() });
+    let notified = false;
+    const contact = adminEmail(env);
+    if (contact) {
+      try {
+        await sendEmail(env, {
+          to: contact,
+          subject: `HONEYBADGER: trusted flag removed from ${source.name}`,
+          text: `Source "${source.name}" reached ${corrections} corrections/takedowns in 90 days, so its trusted auto-publish flag was removed automatically. Its items now wait as drafts for your review. You can re-mark it trusted in Admin > Sources after checking it.`,
+          html: emailHtml({ paragraphs: [
+            `Source <strong>${escapeHtml(source.name)}</strong> reached ${corrections} corrections/takedowns in 90 days, so its trusted auto-publish flag was removed automatically.`,
+            "Its items now wait as drafts for your review. You can re-mark it trusted in Admin &gt; Sources after checking it.",
+          ] }),
+        });
+        notified = true;
+      } catch (error) {
+        console.error("trusted-removal notify failed", error && error.status);
+      }
+    }
+    await auditSystem(env, "source_trusted_auto_removed", "source", sourceId, {
+      corrections, threshold: SOURCE_CORRECTION_TRUSTED_REMOVAL_THRESHOLD,
+      admin_notified: notified,
+    });
+    return { removed: true, corrections, notified };
+  } catch (error) {
+    console.error("trusted auto-removal check failed", error && error.status);
+    return { removed: false, corrections: 0, error: true };
+  }
+}
+
 async function posterAgentRun(env, now = new Date()) {
   const drafts = await sbSelect(env, "hb2_opportunities", new URLSearchParams({
     select: ADMIN_OPPORTUNITY_COLUMNS, status: "eq.draft",
     order: "created_at.asc", limit: "100",
   })).catch(() => []);
-  let posted = 0, waiting = 0;
+  let posted = 0, waiting = 0, errors = 0;
+  const errorIds = [];
   for (const draft of Array.isArray(drafts) ? drafts : []) {
     const result = await maybeAutoPublishOpportunity(env, draft.id, {
       auditException: true, route: "poster_agent", now,
-    }).catch(() => ({ published: false }));
-    if (result.published) posted += 1; else waiting += 1;
+    }).catch((error) => ({
+      published: false, error: true,
+      error_code: String(error?.code ?? error?.status ?? "posting_error"),
+    }));
+    if (result.published) posted += 1;
+    else if (result.error) { errors += 1; errorIds.push(draft.id); }
+    else if (!result.skipped) waiting += 1;
   }
-  await auditSystem(env, "poster_agent_run", null, null, { posted, waiting });
-  return { posted, waiting };
+  await auditSystem(env, "poster_agent_run", null, null, {
+    posted, waiting, errors, error_opportunity_ids: errorIds.slice(0, 20),
+  });
+  return { posted, waiting, errors };
 }
 
 async function scraperAgentRun(env, payload = {}, now = new Date()) {
@@ -14495,7 +14677,8 @@ async function scraperAgentRun(env, payload = {}, now = new Date()) {
   await auditSystem(env, "scraper_agent_run", null, null, {
     sources: discovery.sources ?? 0, locked: Boolean(discovery.locked),
     paused: Boolean(discovery.paused), posted: poster.posted,
-    waiting: poster.waiting, has_goal: Boolean(payload.goal),
+    waiting: poster.waiting, poster_errors: poster.errors ?? 0,
+    has_goal: Boolean(payload.goal),
     category: payload.category ?? null,
   });
   return { discovery, poster, research_run_id: researchRunId };
@@ -14528,11 +14711,24 @@ async function createScraperResearchRun(env, payload) {
 
 async function adminScraperPage(env, url, admin, options = {}) {
   try {
-    const [engine, settings, opportunities, sources] = await Promise.all([
+    const [engine, settings, opportunities, sources, auditRows] = await Promise.all([
       engineStatus(env), readAgentSettings(env),
       adminFetchRows(env, "hb2_opportunities", "status").catch(() => []),
       listSources(env).catch(() => []),
+      sbSelect(env, "hb2_audit_logs", new URLSearchParams({
+        select: "id,created_at,action,details",
+        action: "in.(poster_agent_run,opportunity_auto_publish_error,source_trusted_auto_removed,opportunity_auto_published)",
+        order: "created_at.desc", limit: "50",
+      })).catch(() => []),
     ]);
+    const audit = Array.isArray(auditRows) ? auditRows : [];
+    const lastPoster = audit.find((r) => r.action === "poster_agent_run");
+    const posterErrors = audit
+      .filter((r) => r.action === "opportunity_auto_publish_error").length;
+    const trustedRemoved = audit
+      .filter((r) => r.action === "source_trusted_auto_removed").length;
+    const capCounts = await autoPostCountsToday(env, new Date())
+      .catch(() => null);
     const opp = tallyBy(opportunities, "status");
     const active = sources.filter((s) => s.is_active);
     const trusted = active.filter((s) => sourceConfig(s).trusted_auto_publish);
@@ -14558,7 +14754,24 @@ async function adminScraperPage(env, url, admin, options = {}) {
         ${statCard("Jobs running", engine.byStatus.running ?? 0)}
         ${statCard("Jobs dead", engine.byStatus.dead ?? 0)}
         ${statCard("Jobs done", engine.byStatus.done ?? 0)}
+        ${statCard("Last poster posted", lastPoster?.details?.posted ?? "—")}
+        ${statCard("Last poster waiting", lastPoster?.details?.waiting ?? "—")}
+        ${statCard("Posting errors (recent)", posterErrors)}
+        ${statCard("Auto-posted today", capCounts ? `${capCounts.total} / ${settings.autoPostGlobalDailyCap ?? AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT}` : "unknown")}
       </div>
+      ${trustedRemoved ? `<div class="notice"><p>Trusted flag auto-removed from ${escapeHtml(trustedRemoved)} source(s) after 3+ corrections/takedowns. Admin notified by email when ADMIN_EMAIL is set.</p></div>` : ""}
+      ${posterErrors ? `<div class="notice"><p>${escapeHtml(posterErrors)} recent posting error(s) — failures are counted separately from waiting drafts. See Exception queue audit.</p></div>` : ""}
+      <form method="post" action="/admin/scraper" data-single-submit>
+        ${adminCsrfField(admin)}
+        <input type="hidden" name="action" value="set_global_cap">
+        <div class="form-field">
+          <label class="form-label" for="global-cap">Global auto-post daily cap (1–${AUTO_POST_GLOBAL_DAILY_CAP_MAX}, per-source default ${AUTO_POST_SOURCE_DAILY_CAP_DEFAULT})</label>
+          <input class="form-input" id="global-cap" name="global_cap" type="number"
+            min="1" max="${AUTO_POST_GLOBAL_DAILY_CAP_MAX}" step="1"
+            value="${escapeHtml(settings.autoPostGlobalDailyCap ?? AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT)}">
+        </div>
+        <button class="button-secondary" type="submit">Save global cap</button>
+      </form>
       ${trusted.length ? "" : `<div class="notice"><p>No trusted source yet, so scraped items will wait as drafts. Mark a reviewed source trusted in Sources or Exception queue for automatic homepage posting.</p></div>`}
       <form method="post" action="/admin/scraper" data-single-submit>
         ${adminCsrfField(admin)}
@@ -14605,6 +14818,20 @@ async function handleAdminScraper(request, env, url, admin, ctx = null) {
   if (!form || !adminCsrfOk(form, admin)) return adminForbiddenPage(admin);
   const action = String(form.get("action") ?? "");
   try {
+    if (action === "set_global_cap") {
+      const cap = Number(form.get("global_cap"));
+      if (!Number.isInteger(cap) || cap < 1 ||
+          cap > AUTO_POST_GLOBAL_DAILY_CAP_MAX) {
+        return adminScraperPage(env, url, admin, {
+          errors: [`Global auto-post daily cap must be a whole number from 1 to ${AUTO_POST_GLOBAL_DAILY_CAP_MAX}.`],
+        });
+      }
+      await upsertAgentSetting(env, "auto_post_global_daily_cap", { cap },
+        "Stage 50 global auto-post daily cap (admin, narrow-only)");
+      await auditAdmin(env, request, admin, "auto_post_global_cap_set",
+        null, null, { cap });
+      return adminRedirect("/admin/scraper?notice=global_cap_saved");
+    }
     if (action === "process_jobs") {
       const result = await processJobsNow(env, ctx);
       await auditAdmin(env, request, admin, "jobs_processed_now", null, null, result);
@@ -14667,7 +14894,7 @@ async function adminPostedPage(env, url, admin) {
         const source = sourceById.get(opportunity.source_id) ?? null;
         const decision = await evaluateAutonomousPublish(env, {
           source, opportunity, text: opportunity.rewritten_summary ?? "",
-        }).catch(() => ({ score: 0, warnings: [], reasons: ["evidence_not_confirmed"] }));
+        }).catch(() => ({ score: 0, warnings: [], reasons: ["posting_evaluation_error"], error: true }));
         const evidence = evidenceByOpp.get(opportunity.id) ?? [];
         const confirmed = evidence.filter((e) => e.verdict === "confirmed").length;
         out.push(`<tr>
@@ -14735,7 +14962,11 @@ async function handleAdminPostedAction(request, env, url, admin) {
           new URLSearchParams({ id: `eq.${id}` }));
       }
       await auditAdmin(env, request, admin, "opportunity_deleted_by_admin",
-        "opportunity", id, { previous_status: opportunity.status, via: "inspect_posted" });
+        "opportunity", id, {
+          previous_status: opportunity.status, via: "inspect_posted",
+          source_id: opportunity.source_id ?? null,
+        });
+      await maybeAutoRemoveTrusted(env, opportunity.source_id);
       return adminRedirect("/admin/posted?notice=posted_deleted");
     }
     if (action === "unpublish") {
@@ -14743,7 +14974,10 @@ async function handleAdminPostedAction(request, env, url, admin) {
         new URLSearchParams({ id: `eq.${id}`, status: "eq.published" }),
         { status: "draft", published_at: null, updated_at: nowIso() });
       await auditAdmin(env, request, admin, "opportunity_unpublished",
-        "opportunity", id, { via: "inspect_posted" });
+        "opportunity", id, {
+          via: "inspect_posted", source_id: opportunity.source_id ?? null,
+        });
+      await maybeAutoRemoveTrusted(env, opportunity.source_id);
       return adminRedirect("/admin/posted?notice=posted_updated");
     }
     if (action === "pause_source") {
@@ -17417,7 +17651,7 @@ async function discoveryFetch(urlValue, options = {}) {
         response = await fetch(current, {
           method: "GET",
           headers: {
-            "User-Agent": DISCOVERY_USER_AGENT,
+            "User-Agent": discoveryUserAgent(options.env ?? null),
             Accept: options.accept ?? "text/html,application/xhtml+xml,*/*",
           },
           redirect: "manual",
@@ -18667,6 +18901,95 @@ function hostMatchesOfficial(source, opportunityUrl) {
   });
 }
 
+// Stage 50: apply-route domain check. The apply link host and the
+// apply email domain must match the source's official/trusted
+// domain (source base/route hosts or the listing host), an
+// admin-listed apply domain for this source, or a known ATS domain.
+// A swapped scammer contact on a trusted listing therefore fails.
+function bareHost(value) {
+  try {
+    return new URL(value).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+// Registrable domain approximation: jobs.example.org and
+// health.example.org share example.org; example.gov.sl keeps three
+// labels so another ministry domain never matches.
+function registrableDomain(host) {
+  const parts = String(host ?? "").split(".").filter(Boolean);
+  if (parts.length <= 2) return parts.join(".");
+  const secondLevel = ["gov", "ac", "co", "org", "edu", "net", "com", "gob", "go"];
+  if (parts[parts.length - 1].length === 2 &&
+      secondLevel.includes(parts[parts.length - 2])) {
+    return parts.slice(-3).join(".");
+  }
+  return parts.slice(-2).join(".");
+}
+
+function hostWithin(host, domain) {
+  return Boolean(host && domain) &&
+    (host === domain || host.endsWith(`.${domain}`));
+}
+
+function applyRouteDomainOk(source, opportunity) {
+  const config = sourceConfig(source);
+  const officialDomains = [
+    source?.base_url, config.feed_url,
+    config.routes?.api?.url, config.routes?.rss?.url,
+    config.routes?.sitemap?.url, config.routes?.html_list?.url,
+    opportunity?.source_url,
+  ].map((value) => registrableDomain(bareHost(value))).filter(Boolean);
+  const allowed = [
+    ...officialDomains,
+    ...parseApplyDomains(config.apply_domains),
+    ...KNOWN_ATS_DOMAINS,
+  ];
+  const check = (host) => allowed.some((d) => hostWithin(host, d));
+  const urlOk = !opportunity?.application_url ||
+    check(bareHost(opportunity.application_url));
+  const emailDomain = String(opportunity?.application_email ?? "")
+    .trim().toLowerCase().split("@")[1] ?? "";
+  const emailOk = !opportunity?.application_email ||
+    check(emailDomain.replace(/^www\./, ""));
+  return { urlOk, emailOk };
+}
+
+function sourceAutoPostDailyCap(source) {
+  const value = Number(sourceConfig(source).auto_post_daily_cap);
+  return Number.isInteger(value) && value >= 1
+    ? Math.min(value, AUTO_POST_SOURCE_DAILY_CAP_MAX)
+    : AUTO_POST_SOURCE_DAILY_CAP_DEFAULT;
+}
+
+// Count today's (UTC) auto-posts from audit events. Returns null on
+// read failure so the caller can fail closed for autonomy.
+async function autoPostCountsToday(env, now) {
+  const dayStart = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+  )).toISOString();
+  try {
+    const rows = await sbSelect(env, "hb2_audit_logs", new URLSearchParams({
+      select: "id,created_at,details",
+      action: "eq.opportunity_auto_published",
+      created_at: `gte.${dayStart}`,
+      order: "created_at.desc",
+      limit: "500",
+    }));
+    const list = Array.isArray(rows) ? rows : [];
+    const bySource = new Map();
+    for (const row of list) {
+      const sourceId = row.details?.source_id ?? null;
+      if (sourceId) bySource.set(sourceId, (bySource.get(sourceId) ?? 0) + 1);
+    }
+    return { total: list.length, bySource };
+  } catch (error) {
+    console.error("auto-post cap count failed", error && error.status);
+    return null;
+  }
+}
+
 function evidencedPastDeadline(text, now) {
   const value = String(text ?? "");
   const patterns = [
@@ -18729,6 +19052,9 @@ async function evaluateAutonomousPublish(env, {
   if (!officialMatch) {
     reasons.push("official_domain_mismatch");
   }
+  const applyRoute = applyRouteDomainOk(source, opp);
+  if (!applyRoute.urlOk) reasons.push("apply_url_domain_mismatch");
+  if (!applyRoute.emailOk) reasons.push("apply_email_domain_mismatch");
   if (!gate.ok || gate.unavailable) reasons.push("evidence_not_confirmed");
   if (score < AUTONOMOUS_AUTHENTICITY_MIN) reasons.push("authenticity_below_85");
   if (rel.relevance_kind !== "opportunity") reasons.push("not_opportunity_relevance");
@@ -18739,9 +19065,31 @@ async function evaluateAutonomousPublish(env, {
     reasons.push("expired");
   }
   if (!complete) reasons.push("incomplete");
+  // Stage 50 daily caps, checked last so a capped item is otherwise
+  // fully qualified. Fail closed if today's count cannot be read.
+  let capInfo = null;
+  if (reasons.length === 0) {
+    const counts = await autoPostCountsToday(env, now);
+    const sourceCap = sourceAutoPostDailyCap(source);
+    const globalCap = settings.autoPostGlobalDailyCap ??
+      AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT;
+    capInfo = {
+      source_today: counts?.bySource.get(source?.id) ?? null,
+      source_cap: sourceCap,
+      global_today: counts?.total ?? null,
+      global_cap: globalCap,
+    };
+    if (!counts) reasons.push("auto_post_cap_unavailable");
+    else if (capInfo.source_today >= sourceCap) {
+      reasons.push("auto_post_source_daily_cap_reached");
+    } else if (capInfo.global_today >= globalCap) {
+      reasons.push("auto_post_global_daily_cap_reached");
+    }
+  }
   return {
     ok: reasons.length === 0,
     reasons,
+    cap: capInfo,
     score,
     classification: cls,
     relevance: rel,
@@ -18754,6 +19102,23 @@ async function evaluateAutonomousPublish(env, {
 // non-drafts are left alone. Audit records the decision either way
 // when auditException is set (discovery/research final evaluation).
 async function maybeAutoPublishOpportunity(env, opportunityId, context = {}) {
+  try {
+    return await maybeAutoPublishOpportunityInner(env, opportunityId, context);
+  } catch (error) {
+    // Stage 50: posting errors are surfaced distinctly (audit +
+    // error result), never silently counted as "waiting".
+    const errorCode = String(error?.code ?? error?.status ?? "posting_error")
+      .slice(0, 80);
+    console.error("auto-publish failed", errorCode);
+    await auditSystem(env, "opportunity_auto_publish_error",
+      "opportunity", opportunityId, {
+        error_code: errorCode, route: context.route ?? null,
+      }).catch(() => {});
+    return { published: false, error: true, error_code: errorCode };
+  }
+}
+
+async function maybeAutoPublishOpportunityInner(env, opportunityId, context = {}) {
   const opportunity = await findOpportunityAny(env, opportunityId);
   if (!opportunity || opportunity.status !== "draft") {
     return { published: false, skipped: true };
@@ -18780,6 +19145,7 @@ async function maybeAutoPublishOpportunity(env, opportunityId, context = {}) {
           warning_count: decision.warnings.length,
           source_id: source?.id ?? null,
           route: context.route ?? null,
+          cap: decision.cap ?? null,
         });
     }
     return { published: false, decision };
@@ -18871,7 +19237,11 @@ async function runAutonomousMaintenance(env, now = new Date()) {
           new URLSearchParams({ id: `eq.${opportunity.id}` }),
           { status: "draft", published_at: null, updated_at: now.toISOString() });
         await auditSystem(env, "opportunity_marked_stale", "opportunity",
-          opportunity.id, { reason: "evidence_quote_vanished" });
+          opportunity.id, {
+            reason: "evidence_quote_vanished",
+            source_id: opportunity.source_id ?? null,
+          });
+        await maybeAutoRemoveTrusted(env, opportunity.source_id);
         counts.stale += 1;
       }
     } catch (error) {
@@ -18882,7 +19252,8 @@ async function runAutonomousMaintenance(env, now = new Date()) {
           new URLSearchParams({ id: `eq.${opportunity.id}` }),
           { status: "draft", published_at: null, updated_at: now.toISOString() });
         await auditSystem(env, "opportunity_marked_stale", "opportunity",
-          opportunity.id, { reason });
+          opportunity.id, { reason, source_id: opportunity.source_id ?? null });
+        await maybeAutoRemoveTrusted(env, opportunity.source_id);
         counts.stale += 1;
       } else {
         counts.errors += 1;
@@ -19029,6 +19400,7 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
       });
       publishedNow = outcome.published === true;
       if (publishedNow) counts.auto_published += 1;
+      else if (outcome.error) counts.errors += 1;
       else counts.exceptions += 1;
     } else {
       counts.exceptions += 1;
@@ -19488,9 +19860,11 @@ function effectiveAgent(agent, override) {
 }
 
 // Kill switch + overrides live in hb2_settings (no migration):
-// agents_enabled (boolean, default enabled when the row is absent)
-// and agent_overrides (object keyed by agent name). A settings read
-// failure defaults to enabled; only an explicit stored false pauses.
+// agents_enabled (boolean, default enabled when the row is absent),
+// agent_overrides (object keyed by agent name) and
+// auto_post_global_daily_cap (Stage 50, default 100, narrow-only
+// 1-100). A settings read failure defaults to enabled; only an
+// explicit stored false pauses.
 async function readAgentSettings(env) {
   try {
     const rows = await sbSelect(
@@ -19498,8 +19872,8 @@ async function readAgentSettings(env) {
       "hb2_settings",
       new URLSearchParams({
         select: "key,value",
-        key: "in.(agents_enabled,agent_overrides)",
-        limit: "2",
+        key: "in.(agents_enabled,agent_overrides,auto_post_global_daily_cap)",
+        limit: "3",
       }),
     );
     const byKey = {};
@@ -19515,10 +19889,20 @@ async function readAgentSettings(env) {
       !Array.isArray(byKey.agent_overrides)
         ? byKey.agent_overrides
         : {};
-    return { enabled, overrides };
+    const rawCap = Number(
+      byKey.auto_post_global_daily_cap?.cap ??
+      byKey.auto_post_global_daily_cap);
+    const autoPostGlobalDailyCap =
+      Number.isInteger(rawCap) && rawCap >= 1
+        ? Math.min(rawCap, AUTO_POST_GLOBAL_DAILY_CAP_MAX)
+        : AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT;
+    return { enabled, overrides, autoPostGlobalDailyCap };
   } catch (error) {
     console.error("agent settings read failed", error && error.status);
-    return { enabled: true, overrides: {} };
+    return {
+      enabled: true, overrides: {},
+      autoPostGlobalDailyCap: AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT,
+    };
   }
 }
 
@@ -21432,19 +21816,82 @@ async function writeEvidenceRows(env, { runId, opportunityId, fields, excerpt, s
   }
 }
 
+// Stage 50 deep evidence: a confirmed quote must contain the
+// CURRENT fact value (normalized), not merely exist. A stale row
+// confirming an old deadline/link/email no longer satisfies the
+// publish gate after the opportunity fields change.
+function normalizeEvidenceUrl(value) {
+  try {
+    const url = new URL(String(value ?? "").trim());
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+    url.hash = "";
+    return url.toString().replace(/\/$/, "").toLowerCase();
+  } catch {
+    return String(value ?? "").trim().replace(/\/$/, "").toLowerCase();
+  }
+}
+
+function quoteContainsUrl(quote, value) {
+  const target = normalizeEvidenceUrl(value);
+  if (!target) return false;
+  const text = String(quote ?? "");
+  if (text.toLowerCase().includes(target)) return true;
+  // Quote may carry the URL without scheme or with a trailing slash.
+  const bare = target.replace(/^https?:\/\//, "");
+  return text.toLowerCase().replace(/\/(?=\s|$)/g, " ").includes(bare);
+}
+
+function evidenceQuoteSupportsValue(factKey, factValue, quote) {
+  if (!quote) return false;
+  const value = String(factValue ?? "").trim();
+  if (!value) return false;
+  if (factKey === "deadline") {
+    const date = new Date(value);
+    return !Number.isNaN(date.getTime()) && deadlineEvidenced(date, quote);
+  }
+  if (factKey === "apply_url") return quoteContainsUrl(quote, value);
+  if (factKey === "apply_email") {
+    return String(quote).toLowerCase().includes(value.toLowerCase());
+  }
+  return String(quote).toLowerCase().includes(value.toLowerCase().slice(0, 120)) ||
+    evidenceQuoteFor(factKey, value, quote) === quote;
+}
+
 function evidenceQuoteSupports(row) {
   if (!row.quote || !row.quote_hash) return false;
   if (!String(row.source_url ?? "").startsWith("https://")) return false;
-  const value = String(row.fact_value ?? "");
+  return evidenceQuoteSupportsValue(row.fact_key, row.fact_value, row.quote);
+}
+
+// Does this confirmed row support the opportunity's CURRENT value?
+function evidenceRowSupportsCurrent(row, opportunity) {
+  if (row.verdict !== "confirmed" || !row.quote || !row.quote_hash) {
+    return false;
+  }
+  if (!String(row.source_url ?? "").startsWith("https://")) return false;
+  const current = {
+    deadline: opportunity.deadline_at,
+    apply_url: opportunity.application_url,
+    apply_email: opportunity.application_email,
+  }[row.fact_key];
+  if (!current) return false;
+  // Recorded fact must be the same fact as the current field...
   if (row.fact_key === "deadline") {
-    const date = new Date(value);
-    return !Number.isNaN(date.getTime()) && deadlineEvidenced(date, row.quote);
+    const a = new Date(row.fact_value ?? "");
+    const b = new Date(current);
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return false;
+    if (a.toISOString().slice(0, 10) !== b.toISOString().slice(0, 10)) {
+      return false;
+    }
+  } else if (row.fact_key === "apply_url") {
+    if (normalizeEvidenceUrl(row.fact_value) !==
+        normalizeEvidenceUrl(current)) return false;
+  } else if (String(row.fact_value ?? "").trim().toLowerCase() !==
+      String(current).trim().toLowerCase()) {
+    return false;
   }
-  if (row.fact_key === "apply_url") {
-    return row.quote.includes(value.replace(/\/$/, "")) || row.quote.includes(value);
-  }
-  return row.quote.toLowerCase().includes(value.toLowerCase().slice(0, 120)) ||
-    evidenceQuoteFor(row.fact_key, value, row.quote) === row.quote;
+  // ...and the quote itself must contain that current value.
+  return evidenceQuoteSupportsValue(row.fact_key, current, row.quote);
 }
 
 async function verifyEvidenceRows(env, rows) {
@@ -21474,7 +21921,8 @@ async function listEvidence(env, params) {
 }
 
 // Publish gate: deadline / apply link / apply email present on the
-// opportunity each need a confirmed evidence row, or an explicit
+// opportunity each need a confirmed evidence row whose quote
+// contains the CURRENT value (Stage 50 deep check), or an explicit
 // admin waiver (recorded by the caller in audit). If the evidence
 // table is absent (pre-REVIEW-008) the gate is unavailable and
 // publishing proceeds as before; REVIEW-008 is live in production.
@@ -21497,7 +21945,8 @@ async function evidencePublishGate(env, opportunity) {
     return { ok: true, confirmed: [], missing: required, unavailable: true };
   }
   const confirmed = required.filter((key) =>
-    rows.some((row) => row.fact_key === key && row.quote && row.quote_hash),
+    rows.some((row) => row.fact_key === key &&
+      evidenceRowSupportsCurrent(row, opportunity)),
   );
   const missing = required.filter((key) => !confirmed.includes(key));
   return { ok: missing.length === 0, confirmed, missing, unavailable: false };
@@ -21996,6 +22445,7 @@ async function researchRunScore(env, payload) {
     relevance_score: scored.relevance_score,
     warnings,
     auto_published: auto.published === true,
+    auto_publish_error: auto.error === true,
     authenticity_score: auto.decision?.score ?? null,
     exception_reasons: auto.published ? [] : (auto.decision?.reasons ?? []),
   });
@@ -23260,7 +23710,7 @@ async function handleInboundEmail(request, env) {
 // ---------------------------------------------------------------------------
 
 const INFO_PAGE_UPDATED = "15 December 2026";
-const CONTACT_EMAIL = "abudavidmckenn5@gmail.com";
+// Stage 50: contact address from ADMIN_EMAIL binding at render.
 
 const INFO_PAGES = {
   privacy: {
@@ -23345,7 +23795,7 @@ const INFO_PAGES = {
       it, or ask us to delete your account and data. Self-service account
       deletion is not built yet, so deletion is handled by the
       administrator: email us from your account email address at
-      <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> and we
+      {{ADMIN_EMAIL_LINK}} and we
       will remove your
       documents and application history in the right order.</p>
     <h2 class="section-heading">Changes to this policy</h2>
@@ -23404,7 +23854,7 @@ const INFO_PAGES = {
     <p>We may suspend or close an account that breaks these terms, for
       example by submitting false documents or abusing the sending
       system. You can ask us to delete your account at any time by
-      emailing <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
+      emailing {{ADMIN_EMAIL_LINK}}.</p>
     <h2 class="section-heading">Liability</h2>
     <p>HONEYBADGER is provided as a helpful tool, not a guarantee. To
       the extent the law allows, we are not liable for missed deadlines,
@@ -23419,13 +23869,17 @@ const INFO_PAGES = {
   },
 };
 
-function infoPage(auth, slug) {
+function infoPage(env, auth, slug) {
   const page = INFO_PAGES[slug];
+  const contact = adminEmail(env);
+  const body = page.body.replaceAll("{{ADMIN_EMAIL_LINK}}", contact
+    ? `<a href="mailto:${escapeHtml(contact)}">${escapeHtml(contact)}</a>`
+    : "the HONEYBADGER admin");
   const content = `
   <div class="info-page">
     <h1>${escapeHtml(page.heading)}</h1>
     ${page.updated ? `<p class="info-updated">Last updated ${escapeHtml(INFO_PAGE_UPDATED)}</p>` : ""}
-    ${page.body}
+    ${body}
   </div>
   `;
   return htmlResponse(
@@ -23531,7 +23985,7 @@ async function handleRequest(request, env, ctx) {
   const infoMatch = path.match(/^\/(privacy|terms)$/);
   if (infoMatch) {
     if (!isRead) return methodNotAllowed();
-    return infoPage(auth, infoMatch[1]);
+    return infoPage(env, auth, infoMatch[1]);
   }
   const categoryMatch = path.match(/^\/opportunities\/([a-z]+)$/);
   if (categoryMatch) {

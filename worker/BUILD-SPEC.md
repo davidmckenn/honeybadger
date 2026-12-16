@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-049
+Version: HB2-WORKER-SPEC-050
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4085,3 +4085,103 @@ string and BUILD_STAGE assertions in suites 2-48; catalog count
 10 -> 12 in suites 42-49; research start/kill-switch/cancel
 assertions in suites 46-49 updated for immediate processing.
 Suites 2-49 total 2,125 checks.
+
+## Stage 50: Claude review gaps + founder specs (2026-12-16)
+
+Fixes from external review of the public Stage 49 repo, plus founder
+specs. No upload, deploy, SQL, push or send-cap change in this stage.
+
+1. **Apply-route domain check.** Auto-post now requires the apply
+   link host AND apply email domain to match the source's
+   official/trusted registrable domain (source base/route hosts or
+   listing host; sibling subdomains of the same registrable domain
+   pass, `example.gov.sl`-style three-label domains stay strict), an
+   admin-listed per-source apply domain (`config.apply_domains`,
+   source form field), or a known ATS domain (`KNOWN_ATS_DOMAINS`:
+   Greenhouse, Lever, Workable, SmartRecruiters, Ashby, BambooHR,
+   JazzHR, Workday/myworkdayjobs, iCIMS, Taleo, SuccessFactors,
+   Dayforce, Recruitee, Breezy, Personio, ApplyToJob, Jobvite,
+   Zoho Recruit, Oracle Cloud). Otherwise draft exception with
+   reason `apply_url_domain_mismatch` /
+   `apply_email_domain_mismatch`. A swapped scammer contact on a
+   trusted listing can no longer auto-post.
+2. **Deep evidence verification.** The publish gate (auto-post and
+   manual publish, waiver unchanged) now requires each confirmed
+   evidence row's quote to contain the opportunity's CURRENT
+   deadline / apply URL / apply email value, normalized (date form,
+   URL case/trailing slash/scheme-less, email case), and the
+   recorded fact to equal the current field. Stale evidence for an
+   old value no longer confirms.
+3. **Posting errors surfaced.** `maybeAutoPublishOpportunity` catches
+   failures, audits `opportunity_auto_publish_error`, and returns a
+   distinct error result. Poster runs audit
+   `{posted, waiting, errors, error_opportunity_ids}` — errors are
+   never counted as waiting. Discovery counts posting errors as
+   errors. Admin Scraper page shows last poster posted/waiting,
+   recent posting-error count and banner; Exception queue shows
+   posting errors distinctly from waiting and evaluation failures
+   are labelled `posting_evaluation_error`, not evidence-missing.
+4. **Auto-post daily caps (UTC day, from
+   `opportunity_auto_published` audit events).** Per-source cap
+   default **5** (founder spec), admin-set per source in the source
+   form (`config.auto_post_daily_cap`, 1-20). Global cap default
+   100, admin-set on the Scraper page
+   (`hb2_settings.auto_post_global_daily_cap`, narrow-only 1-100).
+   Exceeding either, or an unreadable count (fail closed), leaves a
+   draft exception with a cap reason. Scraper page shows
+   auto-posted today vs global cap.
+5. **Trusted auto-removal (founder spec).** 3+ corrections/takedowns
+   from one source in 90 days (admin delete/unpublish/archive,
+   system stale-marking; audits now carry `source_id`) automatically
+   remove its trusted flag, audit `source_trusted_auto_removed`,
+   notify the admin by email to the `ADMIN_EMAIL` binding (best
+   effort) and show a banner on Scraper/Exception pages. Re-marking
+   trusted stays a manual admin decision.
+6. **Admin email out of code.** The hardcoded admin/contact email
+   was removed from `worker.js` (zero occurrences). Contact address
+   on Privacy/Terms and the discovery crawler User-Agent contact
+   come from the `ADMIN_EMAIL` Worker binding; no fallback address
+   in source (unset binding renders "the HONEYBADGER admin" and a
+   contact-less UA). Tests use an `ADMIN_EMAIL` binding fixture.
+   Seed note: the REVIEW-002 seed SQL contains the admin allowlist
+   email as data; for any fresh install, seed that row from the
+   same value configured in the `ADMIN_EMAIL` binding instead of
+   committing a real address (see
+   `phase1/SEED-ADMIN-EMAIL.md`). The executed production seed is
+   unchanged; no migration in this stage. Deploy must set the
+   `ADMIN_EMAIL` binding or legal-page contact/notify email are off.
+7. **Fresh-clone tests.** Binary brand assets are absent from the
+   text-only public export. `test-assets.mjs`
+   `ensureTestAssets()` generates valid transparent placeholder
+   PNGs (correct dimensions, >1 KB) and legacy-source placeholders
+   ONLY when files are missing — real assets never overwritten.
+   Asset suites (9, 16, 18-22, 25, 26) import it; `preview-upload.py`
+   checks skip gracefully when the script is absent.
+   `assets/README.md` documents placeholders are test-only, never
+   deploy. Verified in a simulated fresh clone (text files only):
+   suites 9, 16, 18-22, 25, 26 and 50 all pass.
+
+BUILD_STAGE 50, SW cache `hb2-v50-1` (disclosed).
+
+Files changed: `worker.js`, `test-stage50.mjs` (new),
+`test-assets.mjs` (new), `assets/README.md` (new), older suites
+(disclosed below), `BUILD-SPEC.md` (SPEC-050),
+`phase1/SEED-ADMIN-EMAIL.md` (new note). No upload, deploy, SQL,
+push or MEMORY edit in this stage.
+
+Tests: new `test-stage50.mjs` (176 checks: Stage 49 core set plus
+apply URL/email mismatch drafts, ATS + admin-listed domain posts,
+stale/quote-missing deep-evidence drafts, normalized-value post,
+per-source default-5 and admin-set caps, global cap, poster error
+distinct from waiting + admin surfacing, global-cap form
+set/reject, source-form cap/apply-domains save/reject, 3-takedown
+trusted removal + audit + notify email + banner, ADMIN_EMAIL
+binding legal page + no hardcoded address, fresh-clone placeholder
+generator). Disclosed older-suite updates: health stage 49 -> 50,
+SW cache and BUILD_STAGE assertions in suites 2-49; `ADMIN_EMAIL`
+binding fixture added to all suites; Stage 31/33 contact assertions
+now expect the fixture address; asset suites import
+`ensureTestAssets()`; upload-list checks skip gracefully without
+`preview-upload.py`; ReliefWeb fixture apply email moved to the
+official `reliefweb.int` domain (suites 8, 45-49) under the new
+apply-domain rule. Suites 2-50 total 2,301 checks.

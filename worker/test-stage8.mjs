@@ -398,6 +398,7 @@ globalThis.fetch = mockFetch;
 
 const BASE_ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -821,7 +822,7 @@ async function main() {
               country: [{ name: "Sierra Leone", iso3: "SLE" }],
               source: [{ name: "Relief Org" }],
               how_to_apply:
-                "<p>Email field@relief.example.org to apply.</p>",
+                "<p>Email field@reliefweb.int to apply.</p>",
               body: "<p>Coordinate field teams.</p>",
             },
           },
@@ -836,7 +837,7 @@ async function main() {
       organization: "Relief Org",
       category: "nonsense",
       country_code: null,
-      application_email: "field@relief.example.org",
+      application_email: "field@reliefweb.int",
       deadline_at: closing.slice(0, 10),
     });
   source = seedSource({
@@ -1561,7 +1562,7 @@ async function main() {
 
   // Health + CSP.
   r = await call("/health");
-  check("health: stage 49", r.text.includes('"stage":49'));
+  check("health: stage 50", r.text.includes('"stage":50'));
   r = await call("/");
   const csp = r.response.headers.get("content-security-policy") ?? "";
   check("csp: no inline allowances, https images for logos",

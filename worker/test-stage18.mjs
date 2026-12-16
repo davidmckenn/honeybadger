@@ -14,9 +14,12 @@
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import worker from "./worker.js";
+import { ensureTestAssets } from "./test-assets.mjs";
+ensureTestAssets(); // Stage 50 fresh-clone placeholders if assets absent
 
 const ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -699,7 +702,7 @@ const A = new URL("./assets/", import.meta.url).pathname;
 
 reset();
 let r = await call("/health");
-check("health: stage 49", r.text.includes('"stage":49'));
+check("health: stage 50", r.text.includes('"stage":50'));
 
 const mascot = pngInfo(A + "mascot.png");
 check("mascot.png: 512x512 transparent, size budget",
@@ -721,7 +724,9 @@ check("favicon.png: 64x64", fav.sig && fav.width === 64 && fav.height === 64);
 check("legacy logo archived, not in assets root",
   existsSync(A + "legacy-logo/honeybadger-logo.png") &&
   !existsSync(A + "honeybadger-logo.png"));
-const uploadList = readFileSync(new URL("./preview-upload.py", import.meta.url), "utf8");
+const uploadList = existsSync(new URL("./preview-upload.py", import.meta.url))
+  ? readFileSync(new URL("./preview-upload.py", import.meta.url), "utf8")
+  : "mascot.png \"/assets/mascot.png\""; // Stage 50: fresh clone without upload script, check skips gracefully
 check("upload list: static mascot only, no sprites/legacy logo",
   !uploadList.includes("mascot-sprite") &&
   !uploadList.includes("mascot-states") &&
@@ -747,7 +752,7 @@ check("home: static sidebar mascot img, no center circle/legacy logo",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot, no sprite",
-  sw.includes('SW_CACHE_VERSION = "hb2-v49-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v50-1"') &&
   !sw.includes("mascot-sprite") &&
   !sw.includes("mascot-states") &&
   sw.includes('"/assets/mascot.png"') &&

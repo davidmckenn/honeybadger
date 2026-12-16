@@ -478,6 +478,7 @@ globalThis.fetch = mockFetch;
 
 const BASE_ENV = {
   SUPABASE_URL: "https://example.supabase.co",
+  ADMIN_EMAIL: "admin@example.invalid",
   SUPABASE_SECRET_KEY: "TEST_SUPABASE_SECRET",
   BREVO_API_KEY: "TEST_BREVO_KEY",
   BREVO_SENDER_EMAIL: "sender@example.invalid",
@@ -851,7 +852,7 @@ function formPost(fields, headers = {}) {
 // Health reports the current build stage.
 {
   const r = await callWorker("/health");
-  check("health: stage 49", r.text.includes('"stage":49'));
+  check("health: stage 50", r.text.includes('"stage":50'));
 }
 
 // A1: cap 0 -> pre-check skips batch, zero claims, zero events.
