@@ -363,7 +363,7 @@ async function main() {
       consent_ai_processing: "yes",
     },
   });
-  check("register existing: identical generic response", r.response.status === 200 && r.text === genericRegisterBody);
+  check("register existing: identical generic response", r.response.status === 200 && r.text.replaceAll("one@example.invalid", "E") === genericRegisterBody.replaceAll("ghost@example.invalid", "E"));
   check(
     "register existing: still one applicant row, password unchanged",
     db.hb2_applicants.filter((a) => a.email_normalized === "one@example.invalid").length === 1 &&
@@ -650,7 +650,7 @@ async function main() {
     form: { email: "one@example.invalid" },
   });
   check("brevo failure: identical generic response",
-    r.response.status === 200 && r.text === genericRegisterBody);
+    r.response.status === 200 && r.text.replaceAll("one@example.invalid", "E") === genericRegisterBody.replaceAll("ghost@example.invalid", "E"));
   check("brevo failure: audited as set_password_email_failed",
     db.hb2_audit_logs.some((a) => a.action === "set_password_email_failed"));
   brevoShouldFail = false;
@@ -680,7 +680,7 @@ async function main() {
 
   // 19. Health reports the current build stage (updated in Stage 4).
   r = await call(env, "/health", { headers: IP(51) });
-  check("health: stage 59", r.text.includes('"stage":59'));
+  check("health: stage 60", r.text.includes('"stage":60'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

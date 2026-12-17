@@ -649,7 +649,7 @@ const inactiveResponse = await call(env, "/admin/forgot-password", {
 check(
   "admin set-password: unknown and inactive emails get identical generic page, no email",
   unknownResponse.response.status === 200 &&
-    unknownResponse.text === inactiveResponse.text &&
+    unknownResponse.text.replaceAll("nobody@example.invalid", "E") === inactiveResponse.text.replaceAll(INACTIVE_ADMIN_EMAIL, "E") &&
     unknownResponse.text.includes("Check your email") &&
     sentEmails.length === emailsBefore,
 );
@@ -660,7 +660,7 @@ const activeResponse = await call(env, "/admin/forgot-password", {
 });
 check(
   "admin set-password: allowlisted email gets same generic page and one link email",
-  activeResponse.text === unknownResponse.text &&
+  activeResponse.text.replaceAll(ADMIN_EMAIL, "E") === unknownResponse.text.replaceAll("nobody@example.invalid", "E") &&
     sentEmails.length === emailsBefore + 1 &&
     sentEmails[sentEmails.length - 1].to[0].email === ADMIN_EMAIL &&
     /password code is:\s*\d{6}/.test(sentEmails[sentEmails.length - 1].textContent) && !sentEmails[sentEmails.length - 1].textContent.includes(
@@ -1362,7 +1362,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 59", r.text.includes('"stage":59'));
+check("health: stage 60", r.text.includes('"stage":60'));
 
 // ---------------------------------------------------------------------------
 

@@ -708,7 +708,7 @@ function pngInfo(path) {
 
 reset();
 let r = await call("/health");
-check("health: stage 59", r.text.includes('"stage":59'));
+check("health: stage 60", r.text.includes('"stage":60'));
 
 const mascot = pngInfo("./assets/mascot.png");
 check("asset: mascot.png 512 transparent (palette+tRNS or RGBA)",
@@ -780,7 +780,7 @@ check("detail: fellowship abroad carries no mascot context (backpack removed)",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot, no sprites",
-  sw.includes('SW_CACHE_VERSION = "hb2-v59-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v60-1"') &&
   sw.includes("/assets/mascot.png") &&
   !sw.includes("mascot-sprite") &&
   !sw.includes("mascot-states"));

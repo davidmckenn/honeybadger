@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-058
+Version: HB2-WORKER-SPEC-060
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4532,3 +4532,30 @@ Founder requirement: on the deployed site, `/admin` (e.g.
   health/SW/BUILD_STAGE 58→59, unauthenticated /admin and
   protected-route redirect expectations. Gates unchanged: send
   cap 0. No upload, deploy, migration or push in this stage.
+
+## Stage 60 — prominent Send code button
+
+Founder: add a button to click for the system to send the code.
+
+- One shared `sendCodeForm`: big primary full-width button
+  **"Send 6-digit code to my email"** (64px, 18px bold) with email
+  field, posting to the existing forgot-password endpoints.
+- Shown on `/admin` (below admin login), `/admin/account` create
+  tab, `/admin/create-account`, `/admin/forgot-password`,
+  `/forgot-password`, and `/account-access` admin/forgot tabs.
+  Confirm pages also carry the send form instead of a text link.
+- After clicking, confirmation page shows **"Code sent to your
+  email. Check your inbox and spam folder. The code expires in
+  10 minutes."** plus code-entry form (email prefilled) and a
+  **Resend 6-digit code to my email** button. Progressive JS
+  disables resend with a 60-second countdown
+  (`data-resend-countdown="60"`); without JS it stays enabled and
+  server rate limits still apply. Generic anti-enumeration wording
+  retained alongside the confirmation.
+- BUILD_STAGE 60, SW cache hb2-v60-1. Tests: new
+  `test-stage60.mjs` (19 checks: button on all seven pages, admin
+  send/resend/applicant confirmation, create flow, countdown JS,
+  source scan, cap 0). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 59→60, send-button label, and generic-page comparisons normalised for the submitted email echo in suites 2/5.
+  Gates unchanged: send cap 0. No upload, deploy, migration or
+  push in this stage.

@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 59;
+const BUILD_STAGE = 60;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1515,6 +1515,28 @@ const APP_JS = `(function () {
     });
   });
 
+  // Stage 60: after a code is sent, the resend button counts down
+  // 60 seconds before it can be clicked again. Progressive: without
+  // JS the button simply stays enabled and the server rate limits
+  // still apply.
+  document.querySelectorAll("[data-resend-countdown]").forEach(function (button) {
+    var seconds = parseInt(button.dataset.resendCountdown, 10);
+    if (!seconds || seconds < 1) return;
+    var label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Resend code in " + seconds + "s";
+    var timer = window.setInterval(function () {
+      seconds -= 1;
+      if (seconds <= 0) {
+        window.clearInterval(timer);
+        button.disabled = false;
+        button.textContent = label;
+      } else {
+        button.textContent = "Resend code in " + seconds + "s";
+      }
+    }, 1000);
+  });
+
   // Prevent accidental double submission of auth forms.
   document.querySelectorAll("form[data-single-submit]").forEach(function (form) {
     form.addEventListener("submit", function () {
@@ -1686,7 +1708,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v59-1";
+var SW_CACHE_VERSION = "hb2-v60-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -2755,6 +2777,29 @@ a {
 .form-actions .button-primary {
   width: 100%;
   min-height: 52px;
+}
+
+.send-code-button {
+  width: 100%;
+  min-height: 64px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.send-code-button[disabled] {
+  background: var(--primary-disabled);
+  border-color: var(--primary-disabled);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.code-sent-notice {
+  background: var(--surface-soft);
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 0 0 24px;
+  font-weight: 600;
 }
 
 .form-actions .button-primary[disabled] {
@@ -5936,6 +5981,36 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, e
   );
 }
 
+
+// Stage 60: one big clear button that asks the system to email a
+// 6-digit code. Used on /admin, the admin create tab, the alias and
+// every forgot-password page. After sending, the same form becomes
+// the resend button with a 60-second countdown (progressive JS).
+function sendCodeForm({ action, id, label = "Email address", email = "", turnstileSiteKey = null, next = null, resend = false }) {
+  const safeNext = validNextPath(next);
+  return `<form method="post" action="${action}" data-single-submit>
+      ${safeNext ? `<input type="hidden" name="next" value="${escapeHtml(safeNext)}">` : ""}
+      <div class="form-field">
+        <label class="form-label" for="${id}">${label}</label>
+        <input class="form-input" id="${id}" name="email" type="email"
+          autocomplete="email" maxlength="254" required
+          value="${escapeHtml(email)}">
+      </div>
+      ${turnstileWidget(turnstileSiteKey)}
+      <div class="form-actions">
+        <button class="button-primary send-code-button" type="submit"
+          data-send-code-button${resend ? ' data-resend-countdown="60"' : ""}>${resend ? "Resend 6-digit code to my email" : "Send 6-digit code to my email"}</button>
+      </div>
+    </form>`;
+}
+
+function codeSentNotice() {
+  return `<div class="code-sent-notice" role="status">
+      <p>Code sent to your email. Check your inbox and spam folder.
+        The code expires in 10 minutes.</p>
+    </div>`;
+}
+
 function accountAccessPage({ auth, tab = "signin", turnstileSiteKey = null, next = null }) {
   const tabs = [["signin","Sign in"],["create","Create account"],["admin","Admin account"],["forgot","Forgot password"]];
   const active = tabs.some(([k]) => k === tab) ? tab : "signin";
@@ -5955,14 +6030,10 @@ function accountAccessPage({ auth, tab = "signin", turnstileSiteKey = null, next
     ${passwordField({id:"aa-admin-password",label:"Admin password",autocomplete:"current-password"})}
     <div class="form-actions"><button class="button-primary" type="submit">Admin sign in</button></div></form>
     <h3>Create admin password</h3><p>First time or forgot it? Get a 6-digit code, then type it here.</p>
-    <form method="post" action="/admin/forgot-password" data-single-submit>
-    <div class="form-field"><label class="form-label" for="aa-admin-code-email">Admin email address</label><input class="form-input" id="aa-admin-code-email" name="email" type="email" autocomplete="email" required></div>
-    <div class="form-actions"><button class="button-secondary" type="submit">Email me a 6-digit code</button></div></form>
+    ${sendCodeForm({ action: "/admin/forgot-password", id: "aa-admin-code-email", label: "Admin email address", turnstileSiteKey })}
     ${codeEntryForm("/admin/auth/confirm", "admin")}`;
   else body = `<h2>Forgot password</h2><p class="lede">Get a 6-digit code by email, type it here with your new password. No link to click.</p>
-    <form method="post" action="/forgot-password" data-single-submit>
-    <div class="form-field"><label class="form-label" for="aa-forgot-email">Email address</label><input class="form-input" id="aa-forgot-email" name="email" type="email" autocomplete="email" required></div>
-    <div class="form-actions"><button class="button-secondary" type="submit">Email me a 6-digit code</button></div></form>
+    ${sendCodeForm({ action: "/forgot-password", id: "aa-forgot-email", turnstileSiteKey, next })}
     ${codeEntryForm("/auth/confirm", "applicant")}`;
   const content = `<h1>Your account</h1><p class="lede">One account page. Applicant account and Admin account are separate doors — choose yours.</p><p>${nav}</p>${body}`;
   return htmlResponse(layout({ title: "Your account", activePath: "/account-access", content, auth, turnstileSiteKey }));
@@ -5976,20 +6047,9 @@ function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next =
       6-digit code to set a new password. The code expires in
       10 minutes.</p>
     ${formErrorBlock(errors)}
-    <form method="post" action="/forgot-password" data-single-submit>
-      ${safeNext ? `<input type="hidden" name="next" value="${escapeHtml(safeNext)}">` : ""}
-      <div class="form-field">
-        <label class="form-label" for="forgot-email">Email address</label>
-        <input class="form-input" id="forgot-email" name="email"
-          type="email" autocomplete="email" maxlength="254" required>
-      </div>
-      ${turnstileWidget(turnstileSiteKey)}
-      <div class="form-actions">
-        <button class="button-primary" type="submit">Forgot password? Get a 6-digit code</button>
-      </div>
-      <p class="form-note">Remember your password?
-        <a href="/sign-in">Sign in</a>.</p>
-    </form>
+    ${sendCodeForm({ action: "/forgot-password", id: "forgot-email", turnstileSiteKey, next: safeNext })}
+    <p class="form-note">Remember your password?
+      <a href="/sign-in">Sign in</a>.</p>
     <h2>Already have your code?</h2>
     ${codeEntryForm("/auth/confirm", "applicant")}
   `;
@@ -6011,15 +6071,17 @@ function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next =
 // The one generic response for password code requests. Identical
 // whether the email is existing, deleted, unknown or rate-limited, so
 // the endpoint cannot be used to enumerate accounts.
-function checkEmailPage(auth) {
+function checkEmailPage(auth, email = "", next = null) {
   const content = `
     <h1>Check your email for a 6-digit code</h1>
+    ${codeSentNotice()}
     <p class="lede">If that email address can be used with HONEYBADGER, we
       have sent it a 6-digit code to set a new password. The code expires in
       10 minutes and can be used once.</p>
-    <p class="form-note">Type the code below with your email and new password.
-      Did not get it? Check spam, then <a href="/forgot-password">request a new code</a>.</p>
-    ${codeEntryForm("/auth/confirm", "applicant")}
+    <p class="form-note">Type the code below with your email and new password.</p>
+    ${codeEntryForm("/auth/confirm", "applicant", email)}
+    <h2>Did not get the code?</h2>
+    ${sendCodeForm({ action: "/forgot-password", id: "resend-code-email", email, next, resend: true })}
   `;
 
   return htmlResponse(
@@ -6046,7 +6108,8 @@ function confirmPage(auth, { errors = [], token = "", next = null, email = "" } 
       No link to click. After this you sign in any time with email + password.</p>
     ${formErrorBlock(errors)}
     ${codeEntryForm("/auth/confirm", "applicant", email)}
-    <p class="form-note">No code yet? <a href="/forgot-password">Email me a 6-digit code</a>.</p>`;
+    <h2>No code yet?</h2>
+    ${sendCodeForm({ action: "/forgot-password", id: "confirm-send-code-email", email })}`;
   return htmlResponse(layout({ title: "Set your password", activePath: "/sign-in", content, auth }), errors.length ? 400 : 200);
 }
 
@@ -6670,7 +6733,7 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
       ipHash,
       details: { result: "rate_limited" },
     });
-    return checkEmailPage(auth);
+    return checkEmailPage(auth, values.email);
   }
 
   // Existing email: reveal nothing, create nothing, change no password,
@@ -6697,7 +6760,7 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
       ipHash,
       details: { result: "existing" },
     });
-    return checkEmailPage(auth);
+    return checkEmailPage(auth, values.email);
   }
 
   const nowIso = new Date().toISOString();
@@ -6738,7 +6801,7 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
         ipHash,
         details: { result: "existing" },
       });
-      return checkEmailPage(auth);
+      return checkEmailPage(auth, values.email);
     }
     console.error("registration insert failed", error && error.status);
     return serverErrorPage(auth);
@@ -6965,7 +7028,7 @@ async function handleForgotPasswordRequest(request, env, url, auth) {
         ipHash,
         details: { result: "rate_limited" },
       });
-      return checkEmailPage(auth);
+      return checkEmailPage(auth, email, validNextPath(form.get("next")));
     }
 
     const applicant = validEmail(email)
@@ -7001,7 +7064,7 @@ async function handleForgotPasswordRequest(request, env, url, auth) {
   } catch (error) {
     console.error("set-password request failed", error && error.status);
   }
-  return checkEmailPage(auth);
+  return checkEmailPage(auth, email, validNextPath(form.get("next")));
 }
 
 // Set-password POST: token + new password. Password policy is checked
@@ -10943,6 +11006,10 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
         <a href="/admin/account">HONEYBADGER Admin Account</a> — bookmark
         <strong>/admin/account</strong> to create the admin account or sign in.</p>
     </form>
+    <h2>Need a 6-digit code?</h2>
+    <p class="lede">First time or forgot the admin password? Click the
+      button and the system sends a code to the admin email.</p>
+    ${sendCodeForm({ action: "/admin/forgot-password", id: "admin-login-code-email", label: "Admin email address", email, turnstileSiteKey })}
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -11004,17 +11071,7 @@ function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null
     <p class="lede">First time here? Email yourself a 6-digit code, type it
       below with the admin email, and create your admin password. No link
       to click — after this you sign in any time with email + password.</p>
-    <form method="post" action="/admin/forgot-password" data-single-submit>
-      <div class="form-field">
-        <label class="form-label" for="admin-create-code-email">Admin email address</label>
-        <input class="form-input" id="admin-create-code-email" name="email"
-          type="email" autocomplete="email" maxlength="254" required>
-      </div>
-      ${turnstileWidget(turnstileSiteKey)}
-      <div class="form-actions">
-        <button class="button-secondary" type="submit">Email me a 6-digit code</button>
-      </div>
-    </form>
+    ${sendCodeForm({ action: "/admin/forgot-password", id: "admin-create-code-email", label: "Admin email address", turnstileSiteKey })}
     ${codeEntryForm("/admin/auth/confirm", "admin")}
     <p class="form-note">Already created the admin account?
       <a href="/admin/account?tab=signin">Admin sign in</a>.</p>`;
@@ -11055,19 +11112,9 @@ function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }
       6-digit code to set a new password. The code expires in
       10 minutes.</p>
     ${formErrorBlock(errors)}
-    <form method="post" action="/admin/forgot-password" data-single-submit>
-      <div class="form-field">
-        <label class="form-label" for="admin-forgot-email">Email address</label>
-        <input class="form-input" id="admin-forgot-email" name="email"
-          type="email" autocomplete="email" maxlength="254" required>
-      </div>
-      ${turnstileWidget(turnstileSiteKey)}
-      <div class="form-actions">
-        <button class="button-primary" type="submit">Forgot password? Get a 6-digit code</button>
-      </div>
-      <p class="form-note">Remember the password?
-        <a href="/admin/sign-in">Sign in</a>.</p>
-    </form>
+    ${sendCodeForm({ action: "/admin/forgot-password", id: "admin-forgot-email", label: "Admin email address", turnstileSiteKey })}
+    <p class="form-note">Remember the password?
+      <a href="/admin/sign-in">Sign in</a>.</p>
     <h2>Create admin password with your code</h2>
     ${codeEntryForm("/admin/auth/confirm", "admin")}
   `;
@@ -11089,15 +11136,17 @@ function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }
 // The one generic response for admin password-code requests: identical
 // whether the email is allowlisted, inactive, unknown, rate-limited
 // or the email failed, so the endpoint cannot enumerate admins.
-function adminCheckEmailPage(admin) {
+function adminCheckEmailPage(admin, email = "") {
   const content = `
     <h1>Check your email for a 6-digit code</h1>
+    ${codeSentNotice()}
     <p class="lede">If that email address is an active HONEYBADGER admin,
       we have sent it a 6-digit code to set a new password. The code expires
       in 10 minutes.</p>
-    <p class="form-note">Type the code below with the admin email and new password.
-      Did not get it? Check spam, then <a href="/admin/forgot-password">request a new code</a>.</p>
-    ${codeEntryForm("/admin/auth/confirm", "admin")}
+    <p class="form-note">Type the code below with the admin email and new password.</p>
+    ${codeEntryForm("/admin/auth/confirm", "admin", email)}
+    <h2>Did not get the code?</h2>
+    ${sendCodeForm({ action: "/admin/forgot-password", id: "admin-resend-code-email", label: "Admin email address", email, resend: true })}
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -11253,7 +11302,7 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
         ipHash,
         details: { result: "rate_limited" },
       });
-      return adminCheckEmailPage(admin);
+      return adminCheckEmailPage(admin, email);
     }
 
     const adminRow = validEmail(email)
@@ -11314,7 +11363,7 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
   } catch (error) {
     console.error("admin set-password request failed", error && error.status);
   }
-  return adminCheckEmailPage(admin);
+  return adminCheckEmailPage(admin, email);
 }
 
 function adminConfirmPage(admin, { errors = [], token = "", email = "" } = {}) {
@@ -11324,7 +11373,8 @@ function adminConfirmPage(admin, { errors = [], token = "", email = "" } = {}) {
       No link to click. After this you sign in any time with admin email + password.</p>
     ${formErrorBlock(errors)}
     ${codeEntryForm("/admin/auth/confirm", "admin", email)}
-    <p class="form-note">No code yet? <a href="/admin/forgot-password">Email me a 6-digit code</a>.</p>`;
+    <h2>No code yet?</h2>
+    ${sendCodeForm({ action: "/admin/forgot-password", id: "admin-confirm-send-code-email", label: "Admin email address", email })}`;
   return adminHtmlResponse(adminLayout({ title: "Create admin password", activePath: "/admin/sign-in", content, admin }), errors.length ? 400 : 200);
 }
 
