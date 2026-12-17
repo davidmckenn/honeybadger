@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 58;
+const BUILD_STAGE = 59;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1686,7 +1686,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v58-1";
+var SW_CACHE_VERSION = "hb2-v59-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -10915,8 +10915,8 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
         <a href="/admin">Go to the admin overview</a>.</p></div>`
     : "";
   const content = `
-    <h1>Admin account — sign in</h1>
-    <p class="lede">Enter the admin email address and password.</p>
+    <h1>HONEYBADGER Admin</h1>
+    <p class="lede">Admin login — enter the admin email address and your unique admin password.</p>
     ${already}
     ${formErrorBlock(errors)}
     <form method="post" action="/admin/sign-in" data-single-submit>
@@ -10935,7 +10935,9 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
       <div class="form-actions">
         <button class="button-primary" type="submit">Sign in</button>
       </div>
-      <p class="form-note">First time, or forgot the admin password?
+      <p class="form-note">Use a unique password for HONEYBADGER admin — not a password you use anywhere else.</p>
+      <p class="form-note">First time? <a href="/admin/create-account">Create admin account</a>.</p>
+      <p class="form-note">Forgot the admin password?
         <a href="/admin/forgot-password">Forgot password? Get a 6-digit code</a>.</p>
       <p class="form-note">Permanent admin link:
         <a href="/admin/account">HONEYBADGER Admin Account</a> — bookmark
@@ -18006,7 +18008,12 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
     return handleAdminLogoutAll(request, env, url, admin);
   }
 
-  if (!admin) return adminRedirect("/admin/sign-in", 302);
+  if (path === "/admin" && !admin) {
+    // Stage 59: /admin itself is the admin login page (signed out).
+    if (!isRead) return adminMethodNotAllowed(admin);
+    return adminSignInPage({ admin, turnstileSiteKey });
+  }
+  if (!admin) return adminRedirect("/admin", 302);
 
   if (path === "/admin") {
     if (!isRead) return adminMethodNotAllowed(admin);

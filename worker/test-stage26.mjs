@@ -708,7 +708,7 @@ function pngInfo(path) {
 
 reset();
 let r = await call("/health");
-check("health: stage 58", r.text.includes('"stage":58'));
+check("health: stage 59", r.text.includes('"stage":59'));
 
 // Static transparent mascot asset; sprites archived, unshipped.
 const mascot = pngInfo("./assets/mascot.png");
@@ -840,7 +840,7 @@ check("notifications: no mascot trigger markers",
 // SW + upload list ship static mascot only.
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot, no sprites",
-  sw.includes('SW_CACHE_VERSION = "hb2-v58-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v59-1"') &&
   sw.includes('"/assets/mascot.png"') &&
   !sw.includes("mascot-sprite") &&
   !sw.includes("mascot-states") &&

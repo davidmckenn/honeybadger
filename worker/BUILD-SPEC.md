@@ -4511,3 +4511,24 @@ account and sign in with email + password.
   Suites 2–58: 2,450 checks.
 - Gates unchanged: send cap 0, applicant-approval sending gate
   untouched. No upload, deploy, migration or push in this stage.
+
+## Stage 59 — /admin is the admin login page
+
+Founder requirement: on the deployed site, `/admin` (e.g.
+`example.vercel.app/admin`) opens the admin login page directly.
+
+- GET `/admin` signed out: 200 **HONEYBADGER Admin** login page,
+  no redirect — admin email + unique admin password form posting
+  to `/admin/sign-in`, unique-password policy note, Create admin
+  account (`/admin/create-account`) and Forgot password
+  6-digit-code (`/admin/forgot-password`) links.
+- GET `/admin` signed in: dashboard overview unchanged.
+- All other protected admin routes unauthenticated redirect to
+  `/admin` (the login page), not `/admin/sign-in`.
+- Special link `/admin/account` retained (Stage 58); applicant
+  doors unchanged; no email links.
+- BUILD_STAGE 59, SW cache hb2-v59-1. Tests: new
+  `test-stage59.mjs` (28 checks). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 58→59, unauthenticated /admin and
+  protected-route redirect expectations. Gates unchanged: send
+  cap 0. No upload, deploy, migration or push in this stage.

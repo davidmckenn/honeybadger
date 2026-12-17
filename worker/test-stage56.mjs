@@ -717,7 +717,7 @@ const capValue = () =>
 // --- Stage 56: admin ads ---------------------------------------------------
 reset();
 let r = await call("/health");
-check("health: stage 58", r.text.includes('"stage":58'));
+check("health: stage 59", r.text.includes('"stage":59'));
 
 const admin = await seedAdmin();
 r = await call("/admin/ads", { headers: admin.headers });
@@ -729,7 +729,7 @@ check("admin: ads page with create form + slots + placeholder off",
 r = await call("/admin/ads");
 check("admin: ads page requires admin sign-in",
   r.response.status === 302 &&
-  (r.response.headers.get("location") ?? "").includes("/admin/sign-in"));
+  (r.response.headers.get("location") ?? "") === "/admin");
 
 // Empty slots render nothing on homepage.
 seedOpportunity({ title: "Visible Job One" });

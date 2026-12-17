@@ -715,7 +715,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 58", r.text.includes('"stage":58'));
+check("health: stage 59", r.text.includes('"stage":59'));
 
 r = await call("/");
 const drawerAt = r.text.indexOf('class="drawer-header"');
@@ -832,11 +832,11 @@ check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
 const workerSource = readFileSync(
   new URL("./worker.js", import.meta.url), "utf8");
 check("source: BUILD_STAGE 46, no GitHub link in shipped markup",
-  workerSource.includes("const BUILD_STAGE = 58;") &&
+  workerSource.includes("const BUILD_STAGE = 59;") &&
   !/href="https:\/\/github\.com/.test(workerSource));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v58-1"'));
+check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v59-1"'));
 
 
 // Stage 39 specifics: bare icons, no black pill box / no circle.
@@ -1013,7 +1013,7 @@ check("fix5: light+dark tokens for header/drawer/dropdown",
   css41.includes(':root[data-theme="dark"] .mode-sun { display: inline-flex; }'));
 check("source: BUILD_STAGE 46, SW v44",
   readFileSync(new URL("./worker.js", import.meta.url), "utf8")
-    .includes("const BUILD_STAGE = 58;"));
+    .includes("const BUILD_STAGE = 59;"));
 
 
 
@@ -1042,7 +1042,7 @@ reset();
 let r42 = await call("/admin/agents");
 check("admin agents: unauthenticated redirected to sign-in",
   r42.response.status === 302 &&
-  (r42.response.headers.get("location") ?? "").includes("/admin/sign-in"));
+  (r42.response.headers.get("location") ?? "") === "/admin");
 const admin42 = await seedAdmin();
 seedOpportunity({ status: "draft", published_at: null });
 seedOpportunity({ status: "published" });

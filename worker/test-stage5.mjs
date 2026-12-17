@@ -622,9 +622,8 @@ const auditActions = () => db.hb2_audit_logs.map((row) => row.action);
 
 r = await call(env, "/admin", { headers: IP(1) });
 check(
-  "admin: unauthenticated overview redirects to sign-in with noindex",
-  r.response.status === 302 &&
-    r.response.headers.get("location") === "/admin/sign-in" &&
+  "admin: unauthenticated /admin is login page with noindex",
+  r.response.status === 200 && r.text.includes("HONEYBADGER Admin") &&
     (r.response.headers.get("x-robots-tag") ?? "").includes("noindex"),
 );
 
@@ -798,8 +797,7 @@ check(
 r = await call(env, "/admin", { headers: { ...IP(7), ...APPLICANT_AUTH } });
 check(
   "sessions: applicant session cannot open admin",
-  r.response.status === 302 &&
-    r.response.headers.get("location") === "/admin/sign-in",
+  r.response.status === 200 && r.text.includes("Admin login"),
 );
 
 r = await call(env, "/account", { headers: { ...IP(7), ...ADMIN_AUTH } });
@@ -1360,12 +1358,11 @@ check(
 r = await call(env, "/admin", { headers: { ...IP(33), ...ADMIN_AUTH } });
 check(
   "logout: revoked session no longer opens admin",
-  r.response.status === 302 &&
-    r.response.headers.get("location") === "/admin/sign-in",
+  r.response.status === 200 && r.text.includes("Admin login"),
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 58", r.text.includes('"stage":58'));
+check("health: stage 59", r.text.includes('"stage":59'));
 
 // ---------------------------------------------------------------------------
 
