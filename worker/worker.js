@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 53;
+const BUILD_STAGE = 54;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -361,8 +361,9 @@ function discoveryUserAgent(env) {
     (contact ? `; contact ${contact}` : "") + ")";
 }
 const DISCOVERY_UA_TOKEN = "honeybadger";
-const DISCOVERY_ADAPTERS = ["api", "rss", "reliefweb", "sitemap", "html_list", "search"];
+const DISCOVERY_ADAPTERS = ["ats", "api", "rss", "reliefweb", "sitemap", "html_list", "search"];
 const DISCOVERY_ADAPTER_LABELS = {
+  ats: "ATS job board (Greenhouse / Lever / Ashby)",
   api: "Official API (JSON)",
   rss: "RSS / Atom feed",
   reliefweb: "ReliefWeb API",
@@ -373,7 +374,7 @@ const DISCOVERY_ADAPTER_LABELS = {
 // Stage 47 autonomous posting: lawful multi-route order. A failed or
 // empty route falls through to the next; robots/terms are honored on
 // every route and login/CAPTCHA/paywall walls are never bypassed.
-const SOURCE_ROUTE_ORDER = ["api", "rss", "sitemap", "html_list", "search"];
+const SOURCE_ROUTE_ORDER = ["ats", "api", "rss", "sitemap", "html_list", "search"];
 const AUTONOMOUS_AUTHENTICITY_MIN = 85;
 // Stage 50 (Claude review gaps): apply route must belong to the
 // official/trusted domain, an admin-listed apply domain for that
@@ -393,6 +394,162 @@ const KNOWN_ATS_DOMAINS = [
 // admin may only narrow it (1-100). Exceeding either leaves a
 // draft exception. 3+ corrections/takedowns from one source
 // auto-remove its trusted flag and notify the admin (Stage 50).
+
+// Stage 54: ATS provider contract (career-ops integration 1).
+// Pattern adapted natively from career-ops (MIT; see
+// THIRD_PARTY_NOTICES.md) — no career-ops code copied. One registry
+// entry per public no-auth ATS API mapping to a normalized Job:
+// { title, url, applyUrl, company, locations, country, postedAt,
+//   description, employmentType, requisitionId, language,
+//   listingIdentity: { ats_provider, board_slug, posting_id } }.
+// listingIdentity is the cross-URL dedup key. Detection only ever
+// claims the provider's own board hosts, never branded domains.
+// HONEYBADGER keeps its stricter robots/terms fail-closed rule.
+function atsText(value, max = 200) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function atsIsoDate(value) {
+  if (typeof value === "number" && value > 0) {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (typeof value === "string" && value.trim()) {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  return null;
+}
+function normalizedAtsJob(providerId, board, raw) {
+  const postingId = String(raw.posting_id ?? "").trim();
+  const url = raw.url ? normalizeDiscoveryUrl(raw.url) : null;
+  const title = atsText(raw.title);
+  if (!postingId || !url || !title) return null;
+  return {
+    title,
+    url,
+    applyUrl: raw.apply_url ? normalizeDiscoveryUrl(raw.apply_url) : url,
+    company: atsText(raw.company) || null,
+    locations: (Array.isArray(raw.locations) ? raw.locations : [])
+      .map((loc) => atsText(loc)).filter(Boolean).slice(0, 5),
+    country: atsText(raw.country, 80) || null,
+    postedAt: atsIsoDate(raw.posted_at),
+    // Description only when free in the list payload; never a
+    // separate detail fetch in this stage.
+    description: typeof raw.description === "string"
+      ? raw.description.slice(0, 6000) : "",
+    // Employment type only from a dedicated field, never guessed.
+    employmentType: atsText(raw.employment_type, 60) || null,
+    requisitionId: atsText(raw.requisition_id, 80) || null,
+    language: atsText(raw.language, 20) || null,
+    listingIdentity: {
+      ats_provider: providerId, board_slug: board, posting_id: postingId,
+    },
+  };
+}
+function listingIdentityKey(identity) {
+  if (!identity) return null;
+  return `${identity.ats_provider}:${identity.board_slug}:${identity.posting_id}`;
+}
+const ATS_PROVIDERS = {
+  greenhouse: {
+    label: "Greenhouse",
+    listingHosts: ["boards.greenhouse.io", "job-boards.greenhouse.io"],
+    apiUrl: (board) =>
+      `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs?content=true`,
+    detect(urlValue) {
+      try {
+        const url = new URL(urlValue);
+        if (!this.listingHosts.includes(url.hostname)) return null;
+        const parts = url.pathname.split("/").filter(Boolean);
+        return parts.length >= 3 && parts[1] === "jobs"
+          ? { board_slug: parts[0], posting_id: parts[2] } : null;
+      } catch { return null; }
+    },
+    normalize(payload, board, companyFallback) {
+      const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+      return jobs.map((job) => normalizedAtsJob("greenhouse", board, {
+        posting_id: job?.id,
+        title: job?.title,
+        url: job?.absolute_url,
+        apply_url: job?.absolute_url,
+        company: companyFallback,
+        locations: [job?.location?.name],
+        posted_at: job?.updated_at,
+        description: stripHtmlToText(decodeEntities(String(job?.content ?? ""))),
+        requisition_id: job?.requisition_id ?? job?.internal_job_id,
+      })).filter(Boolean);
+    },
+  },
+  lever: {
+    label: "Lever",
+    listingHosts: ["jobs.lever.co"],
+    apiUrl: (board) =>
+      `https://api.lever.co/v0/postings/${encodeURIComponent(board)}?mode=json`,
+    detect(urlValue) {
+      try {
+        const url = new URL(urlValue);
+        if (!this.listingHosts.includes(url.hostname)) return null;
+        const parts = url.pathname.split("/").filter(Boolean);
+        return parts.length >= 2
+          ? { board_slug: parts[0], posting_id: parts[1] } : null;
+      } catch { return null; }
+    },
+    normalize(payload, board, companyFallback) {
+      const jobs = Array.isArray(payload) ? payload : [];
+      return jobs.map((job) => normalizedAtsJob("lever", board, {
+        posting_id: job?.id,
+        title: job?.text,
+        url: job?.hostedUrl,
+        apply_url: job?.applyUrl ?? job?.hostedUrl,
+        company: companyFallback,
+        locations: [job?.categories?.location],
+        posted_at: job?.createdAt,
+        description: String(job?.descriptionPlain ?? "") ||
+          stripHtmlToText(String(job?.description ?? "")),
+        employment_type: job?.categories?.commitment,
+      })).filter(Boolean);
+    },
+  },
+  ashby: {
+    label: "Ashby",
+    listingHosts: ["jobs.ashbyhq.com"],
+    apiUrl: (board) =>
+      `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}?includeCompensation=false`,
+    detect(urlValue) {
+      try {
+        const url = new URL(urlValue);
+        if (!this.listingHosts.includes(url.hostname)) return null;
+        const parts = url.pathname.split("/").filter(Boolean);
+        return parts.length >= 2
+          ? { board_slug: parts[0], posting_id: parts[1] } : null;
+      } catch { return null; }
+    },
+    normalize(payload, board, companyFallback) {
+      const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+      return jobs.filter((job) => job?.isListed !== false)
+        .map((job) => normalizedAtsJob("ashby", board, {
+          posting_id: job?.id,
+          title: job?.title,
+          url: job?.jobUrl,
+          apply_url: job?.applyUrl ?? job?.jobUrl,
+          company: companyFallback,
+          locations: [job?.locationName],
+          posted_at: job?.publishedAt,
+          description: stripHtmlToText(String(job?.descriptionHtml ?? "")),
+          employment_type: job?.employmentType,
+        })).filter(Boolean);
+    },
+  },
+};
+const ATS_PROVIDER_IDS = Object.keys(ATS_PROVIDERS);
+function detectAtsListing(urlValue) {
+  for (const id of ATS_PROVIDER_IDS) {
+    const found = ATS_PROVIDERS[id].detect(urlValue);
+    if (found) return { ats_provider: id, ...found };
+  }
+  return null;
+}
+
 const AUTO_POST_SOURCE_DAILY_CAP_DEFAULT = 5;
 const SOURCE_CORRECTION_TRUSTED_REMOVAL_THRESHOLD = 3;
 const AUTO_POST_SOURCE_DAILY_CAP_MAX = 20;
@@ -1409,7 +1566,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v53-1";
+var SW_CACHE_VERSION = "hb2-v54-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -11463,6 +11620,8 @@ function sourceDiscoveryValues(source) {
         : String(config.auto_post_daily_cap),
     apply_domains: Array.isArray(config.apply_domains)
       ? config.apply_domains.join(", ") : "",
+    ats_provider: typeof config.provider?.id === "string" ? config.provider.id : "",
+    ats_board: typeof config.provider?.board === "string" ? config.provider.board : "",
   };
 }
 
@@ -11483,6 +11642,7 @@ function buildSourceConfig(values, existingConfig = {}) {
     delete config.link_pattern;
     delete config.auto_post_daily_cap;
     delete config.apply_domains;
+    delete config.provider;
     return config;
   }
   config.adapter = values.adapter;
@@ -11512,6 +11672,15 @@ function buildSourceConfig(values, existingConfig = {}) {
   config.auto_post_daily_cap =
     Number.parseInt(values.auto_post_daily_cap, 10) ||
     AUTO_POST_SOURCE_DAILY_CAP_DEFAULT;
+  if (values.adapter === "ats" && values.ats_provider && values.ats_board) {
+    config.provider = { id: values.ats_provider, board: values.ats_board };
+    // Derived public API URL records the official ATS host for the
+    // Stage 47/50 domain checks; the board token is the only input.
+    const provider = ATS_PROVIDERS[values.ats_provider];
+    if (provider) config.feed_url = provider.apiUrl(values.ats_board);
+  } else {
+    delete config.provider;
+  }
   const applyDomains = parseApplyDomains(values.apply_domains);
   if (applyDomains.length) config.apply_domains = applyDomains;
   else delete config.apply_domains;
@@ -11568,6 +11737,8 @@ function validateSourceInput(form) {
     link_pattern: String(form.get("link_pattern") ?? "").trim(),
     auto_post_daily_cap: String(form.get("auto_post_daily_cap") ?? "").trim(),
     apply_domains: String(form.get("apply_domains") ?? "").trim().slice(0, 500),
+    ats_provider: String(form.get("ats_provider") ?? "").trim().toLowerCase(),
+    ats_board: String(form.get("ats_board") ?? "").trim().toLowerCase(),
   };
   const errors = [];
   if (!values.name) errors.push("Source name is required.");
@@ -11590,6 +11761,14 @@ function validateSourceInput(form) {
   }
   if (values.adapter && !DISCOVERY_ADAPTERS.includes(values.adapter)) {
     errors.push("Choose a discovery adapter, or none for a manual source.");
+  }
+  if (values.adapter === "ats") {
+    if (!ATS_PROVIDER_IDS.includes(values.ats_provider)) {
+      errors.push("Choose an ATS provider: Greenhouse, Lever or Ashby.");
+    }
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(values.ats_board)) {
+      errors.push("Board token must be the employer's ATS board name (letters, numbers, - or _), e.g. the part after boards.greenhouse.io/ in the careers link.");
+    }
   }
   if (["api", "rss", "sitemap", "html_list"].includes(values.adapter)) {
     if (!values.feed_url) {
@@ -11728,6 +11907,25 @@ function sourceFormFields(values, idPrefix) {
           <select class="form-input" id="${idPrefix}-adapter" name="adapter">
             ${adapterOptions}
           </select>
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="${idPrefix}-ats-provider">ATS provider (only for ATS job board adapter)</label>
+          <select class="form-input" id="${idPrefix}-ats-provider" name="ats_provider">
+            <option value=""${!values.ats_provider ? " selected" : ""}>None</option>
+            ${ATS_PROVIDER_IDS.map((id) => `<option value="${escapeHtml(id)}"${values.ats_provider === id ? " selected" : ""}>${escapeHtml(ATS_PROVIDERS[id].label)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="${idPrefix}-ats-board">ATS board token (employer's board name)</label>
+          <input class="form-input" id="${idPrefix}-ats-board" name="ats_board"
+            type="text" maxlength="64" placeholder="e.g. acmehealth"
+            value="${escapeHtml(values.ats_board ?? "")}">
+          <p class="form-note">For an ATS source, choose the provider and
+            enter the board token from the employer's careers link
+            (boards.greenhouse.io/<b>token</b>, jobs.lever.co/<b>token</b>
+            or jobs.ashbyhq.com/<b>token</b>). HONEYBADGER reads the
+            provider's public job API — no login, no password. Feed URL
+            below is not needed for ATS sources.</p>
         </div>
         <div class="form-field">
           <label class="form-label" for="${idPrefix}-feed-url">Feed / listing URL (https; not needed for ReliefWeb API)</label>
@@ -19204,6 +19402,70 @@ async function fetchApiCandidates(source, config, robotsCache, maxItems, routeUr
   return { candidates, fetched: items.length, invalid, errors: 0 };
 }
 
+// Stage 54 ATS adapter: fixed provider API host (SSRF-safe — the
+// only admin input is a validated board token), public JSON, no
+// auth. Robots/terms fail closed like every other route; the
+// source must already be active with both reviews recorded.
+async function fetchAtsCandidates(source, config, robotsCache, maxItems) {
+  const providerId = config.provider?.id;
+  const board = config.provider?.board;
+  const provider = ATS_PROVIDERS[providerId];
+  if (!provider || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(String(board ?? ""))) {
+    throw new DiscoveryError("ats_not_configured");
+  }
+  const apiUrl = provider.apiUrl(board);
+  if (!(await robotsAllowed(robotsCache, apiUrl))) {
+    throw new DiscoveryError("robots_disallowed");
+  }
+  const result = await discoveryFetch(apiUrl, {
+    accept: "application/json",
+    sameHostOnly: true,
+  });
+  let payload;
+  try {
+    payload = JSON.parse(result.text);
+  } catch {
+    throw new DiscoveryError("ats_not_json");
+  }
+  const rawCount = Array.isArray(payload) ? payload.length
+    : Array.isArray(payload?.jobs) ? payload.jobs.length : 0;
+  const jobs = provider.normalize(payload, board, source.name);
+  const candidates = [];
+  const seenIdentity = new Set();
+  const seenUrl = new Set();
+  let invalid = Math.max(0, rawCount - jobs.length);
+  for (const job of jobs) {
+    const key = listingIdentityKey(job.listingIdentity);
+    // Dedup by listing identity first, then canonical URL.
+    if (seenIdentity.has(key) || seenUrl.has(job.url)) continue;
+    seenIdentity.add(key);
+    seenUrl.add(job.url);
+    if (candidates.length >= maxItems) continue;
+    candidates.push({
+      source_url: job.url,
+      raw_title: job.title,
+      listing_identity: job.listingIdentity,
+      raw_text_excerpt: buildExcerpt(
+        [
+          job.title,
+          job.company ? `Organisation: ${job.company}` : null,
+          job.locations.length ? `Location: ${job.locations.join("; ")}` : null,
+          job.employmentType ? `Employment type: ${job.employmentType}` : null,
+          job.postedAt ? `Published: ${job.postedAt}` : null,
+          `Listing identity: ${key}`,
+          `Vacancy — how to apply: ${job.applyUrl}`,
+          job.description,
+        ],
+        [job.applyUrl],
+        extractEmails(job.description),
+      ),
+      published_hint: job.postedAt,
+      logo_hint_url: null,
+    });
+  }
+  return { candidates, fetched: rawCount, invalid, errors: 0 };
+}
+
 async function fetchSitemapCandidates(source, config, robotsCache, maxItems, routeUrl = null) {
   const sitemapUrl = normalizeDiscoveryUrl(routeUrl ?? config.feed_url);
   if (!sitemapUrl) throw new DiscoveryError("invalid_feed_url");
@@ -19265,7 +19527,8 @@ function sourceRoutes(source, config) {
   const configured = config.routes && typeof config.routes === "object"
     ? config.routes : {};
   // Primary adapter first in its lawful slot, then configured routes.
-  if (config.adapter === "reliefweb") add("api", "reliefweb");
+  if (config.adapter === "ats") add("ats", config.feed_url || "ats");
+  else if (config.adapter === "reliefweb") add("api", "reliefweb");
   else if (config.adapter === "api") add("api", config.feed_url);
   else if (config.adapter === "rss") add("rss", config.feed_url);
   else if (config.adapter === "sitemap") add("sitemap", config.feed_url);
@@ -19289,7 +19552,9 @@ async function fetchSourceCandidates(source, config, robotsCache, maxItems) {
   for (const route of routes) {
     try {
       let result;
-      if (route.type === "api" && route.url === "reliefweb") {
+      if (route.type === "ats") {
+        result = await fetchAtsCandidates(source, config, robotsCache, maxItems);
+      } else if (route.type === "api" && route.url === "reliefweb") {
         result = await fetchReliefWebCandidates(source, config, robotsCache, maxItems);
       } else if (route.type === "api") {
         result = await fetchApiCandidates(source, config, robotsCache, maxItems, route.url);
@@ -19773,6 +20038,10 @@ function hostMatchesOfficial(source, opportunityUrl) {
   const classification = classifyBrowserDomain(opportunityUrl);
   if (classification.authenticity === "official") return true;
   const config = sourceConfig(source);
+  // Stage 54: a listing on the configured ATS provider's own board
+  // host is the employer's official listing for that source.
+  const atsProvider = ATS_PROVIDERS[config.provider?.id];
+  if (atsProvider && atsProvider.listingHosts.includes(host)) return true;
   const bases = [
     source?.base_url, config.feed_url,
     config.routes?.api?.url, config.routes?.rss?.url,
@@ -20235,6 +20504,22 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
   if (await sourceUrlTaken(env, candidate.source_url)) {
     counts.skipped_duplicate += 1; noteReason(counts, "duplicate");
     return;
+  }
+  // Stage 54: listing-identity dedup — the same ATS posting under a
+  // changed URL is still a duplicate (posting id in the stored
+  // source_url of this source's earlier copy).
+  if (candidate.listing_identity?.posting_id) {
+    const identityRows = await sbSelect(env, "hb2_opportunities",
+      new URLSearchParams({
+        select: "id",
+        source_id: `eq.${source.id}`,
+        source_url: `ilike.*${candidate.listing_identity.posting_id}*`,
+        limit: "1",
+      })).catch(() => []);
+    if (Array.isArray(identityRows) && identityRows.length) {
+      counts.skipped_duplicate += 1; noteReason(counts, "duplicate");
+      return;
+    }
   }
   let raw;
   try {

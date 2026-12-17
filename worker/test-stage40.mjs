@@ -678,7 +678,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 53", r.text.includes('"stage":53'));
+check("health: stage 54", r.text.includes('"stage":54'));
 
 r = await call("/");
 const drawerAt = r.text.indexOf('class="drawer-header"');
@@ -795,11 +795,11 @@ check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
 const workerSource = readFileSync(
   new URL("./worker.js", import.meta.url), "utf8");
 check("source: BUILD_STAGE 42, no GitHub link in shipped markup",
-  workerSource.includes("const BUILD_STAGE = 53;") &&
+  workerSource.includes("const BUILD_STAGE = 54;") &&
   !/href="https:\/\/github\.com/.test(workerSource));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v41", sw.includes('SW_CACHE_VERSION = "hb2-v53-1"'));
+check("sw: cache v41", sw.includes('SW_CACHE_VERSION = "hb2-v54-1"'));
 
 
 // Stage 39 specifics: bare icons, no black pill box / no circle.

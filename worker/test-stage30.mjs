@@ -675,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 53", r.text.includes('"stage":53'));
+check("health: stage 54", r.text.includes('"stage":54'));
 
 // Duplicate desktop sidebar brand removed; mobile topbar brand kept.
 r = await call("/");
@@ -918,7 +918,7 @@ for (let i = 0; i < 35 && !limited; i += 1) {
 check("browser search: rate limited at 30/hour", limited);
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v53-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v54-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

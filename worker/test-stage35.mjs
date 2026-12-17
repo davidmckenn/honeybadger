@@ -675,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 53", r.text.includes('"stage":53'));
+check("health: stage 54", r.text.includes('"stage":54'));
 
 r = await call("/");
 check("home: no opening hero/canvas/fallback/toggle markup",
@@ -727,7 +727,7 @@ check("js: no tap mascot effects return",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot",
-  sw.includes('SW_CACHE_VERSION = "hb2-v53-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v54-1"') &&
   sw.includes('"/assets/mascot.png"'));
 
 check("gates: cap untouched at 0, no email sent",

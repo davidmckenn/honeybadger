@@ -715,7 +715,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 53", r.text.includes('"stage":53'));
+check("health: stage 54", r.text.includes('"stage":54'));
 
 r = await call("/");
 const drawerAt = r.text.indexOf('class="drawer-header"');
@@ -832,11 +832,11 @@ check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
 const workerSource = readFileSync(
   new URL("./worker.js", import.meta.url), "utf8");
 check("source: BUILD_STAGE 46, no GitHub link in shipped markup",
-  workerSource.includes("const BUILD_STAGE = 53;") &&
+  workerSource.includes("const BUILD_STAGE = 54;") &&
   !/href="https:\/\/github\.com/.test(workerSource));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v53-1"'));
+check("sw: cache v44", sw.includes('SW_CACHE_VERSION = "hb2-v54-1"'));
 
 
 // Stage 39 specifics: bare icons, no black pill box / no circle.
@@ -1013,7 +1013,7 @@ check("fix5: light+dark tokens for header/drawer/dropdown",
   css41.includes(':root[data-theme="dark"] .mode-sun { display: inline-flex; }'));
 check("source: BUILD_STAGE 46, SW v44",
   readFileSync(new URL("./worker.js", import.meta.url), "utf8")
-    .includes("const BUILD_STAGE = 53;"));
+    .includes("const BUILD_STAGE = 54;"));
 
 
 
@@ -1500,7 +1500,7 @@ check("budget: 20 runs/day limit blocks new start",
 const src47 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("autonomy: strict rule + routes + exception queue in code, no agent publish/send tool",
   src47.includes("AUTONOMOUS_AUTHENTICITY_MIN = 85") &&
-  src47.includes('SOURCE_ROUTE_ORDER = ["api", "rss", "sitemap", "html_list", "search"]') &&
+  src47.includes('SOURCE_ROUTE_ORDER = ["ats", "api", "rss", "sitemap", "html_list", "search"]') &&
   src47.includes("async function maybeAutoPublishOpportunity") &&
   src47.includes("async function runAutonomousMaintenance") &&
   src47.includes('"/admin/exceptions"') &&

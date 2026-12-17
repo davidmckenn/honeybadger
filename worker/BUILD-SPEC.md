@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-053
+Version: HB2-WORKER-SPEC-054
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4329,3 +4329,41 @@ reset a forgotten one; it never signs anyone in by itself.
   passwords and expect 303 signed-in.
 - Gates unchanged: send cap 0, applicant-approval sending gate
   untouched, agents still have no publish/send tool.
+
+## Stage 54: ATS provider contract — career-ops integration 1 (2026-12-17)
+
+- Native adaptation of career-ops provider patterns (MIT, no code
+  copied; `THIRD_PARTY_NOTICES.md` added). Provider registry
+  `ATS_PROVIDERS` (Greenhouse, Lever, Ashby) mapping public no-auth
+  JSON APIs to a normalized Job: title, url, applyUrl, company,
+  locations, country, postedAt, description (only when free in the
+  list payload), employmentType (dedicated field only),
+  requisitionId, language, `listingIdentity`
+  {ats_provider, board_slug, posting_id} as cross-URL dedup key.
+  Detection claims only each provider's own board hosts, never
+  branded domains.
+- Source config `config.provider {id, board}`; admin source form
+  plain provider select + board token field with careers-link
+  guidance. Adapter `ats` is first in the lawful route order.
+  API host is fixed per provider (SSRF-safe; board token validated
+  `^[a-z0-9][a-z0-9_-]{0,63}$`), same-host redirects only,
+  robots/terms fail closed, active+reviewed gate unchanged.
+  Derived `feed_url` records the official ATS API host.
+- Dedup: in-payload by listing identity then canonical URL;
+  cross-run by source_url, then same-source posting-id identity
+  (no migration; identity also recorded in the evidence excerpt).
+  Evidence capture unchanged — apply_url quote confirmed from the
+  ATS excerpt. Auto-post rules unchanged (Stage 47/50 strict rule,
+  caps, kill switch); a listing on the configured provider's board
+  host counts as the employer's official listing. Excerpt wording
+  avoids urgency phrasing that trips the scam-warning rule.
+- BUILD_STAGE 54, SW cache hb2-v54-1. Tests: new
+  `test-stage54.mjs` (13 checks: mocked Greenhouse trusted post +
+  homepage + evidence, identity dedup in-payload and cross-URL,
+  Lever untrusted draft, Ashby robots fail-closed then post, form
+  fields, attribution, cap 0/no email). Older-suite updates
+  disclosed: health/SW/BUILD_STAGE 53→54 and route-order string
+  in suites 2–53. Suites 2–54: 2,378 checks.
+- Gates unchanged: send cap 0, applicant-approval sending gate
+  untouched, agents still have no publish/send tool. No upload,
+  deploy, migration or push in this stage.
