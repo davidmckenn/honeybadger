@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-066
+Version: HB2-WORKER-SPEC-068
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4810,3 +4810,36 @@ password (secondary link).
   health/SW/BUILD_STAGE 66→67 in suites 2–66. Gates unchanged:
   trusted auto-publish rules, send cap 0, lawful routes only.
   No upload, deploy, SQL or push in this stage.
+
+## Stage 68 — Start actually runs
+
+- Founder: after starting HONEYBADGER nothing showed posted; no
+  `honeybadger_started` audit that day despite tapping. Root
+  cause found: the admin overview **▶ Start HONEYBADGER button
+  was only a link** to `/admin/scraper`, not a POST — tapping it
+  on the dashboard ran nothing and wrote no audit (the real Start
+  form lived one page deeper).
+- **Dashboard Start is now a real POST form** (`/admin/scraper`,
+  `action=start_honeybadger`, CSRF, single-submit) landing on the
+  plain Start result page with per-source diagnostics.
+- **Auto-start on dashboard load:** when 0 opportunities are
+  published, at least one active trusted source exists and the
+  agents kill switch is on, loading `/admin` triggers one bounded
+  background Start via `ctx.waitUntil` with banner "Posting
+  opportunities now… refresh this page in a minute". Claim in
+  `hb2_settings` key `auto_start_status` guards duplicates for
+  30 minutes (recent claim shows the banner, no second run);
+  discovery lock remains the hard guard. Audit
+  `honeybadger_started` now records `trigger: admin|auto`.
+- **Version stamp:** admin footer shows `HONEYBADGER Stage 68`
+  (from `BUILD_STAGE`) so a stale tab/preview is identifiable in
+  screenshots. Public pages unchanged.
+- BUILD_STAGE 68, SW cache hb2-v68-1. Tests: new
+  `test-stage68.mjs` (12 checks: dashboard POST form + CSRF, no
+  link-button, stage stamp, auto-start banner/audit
+  trigger=auto/claim/homepage post without tap, recent-claim
+  guard no duplicate, manual POST result + trigger=admin, bad
+  CSRF 403 no run, cap 0, no email). Older-suite updates
+  disclosed: health/SW/BUILD_STAGE 67→68 in suites 2–67. Gates
+  unchanged: trusted auto-publish rules, send cap 0, lawful
+  routes only. No upload, deploy, SQL or push in this stage.

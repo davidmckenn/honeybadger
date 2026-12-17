@@ -675,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":67'));
+check("health: stage 65", r.text.includes('"stage":68'));
 
 const css = (await call("/assets/app.css")).text;
 
@@ -758,7 +758,7 @@ check("scope: form-label ink unchanged, nav-section-label muted by design",
   navLabelRule.includes("text-transform: uppercase"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v67-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v68-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

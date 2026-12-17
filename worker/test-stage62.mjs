@@ -739,7 +739,7 @@ const codeFrom62 = (email) => email?.textContent?.match(/password code is:\s*(\d
 const wrong62 = (code) => code === "000000" ? "111111" : "000000";
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":67'));
+check("health: stage 65", r.text.includes('"stage":68'));
 r = await call("/admin/forgot-password");
 check("reset code input: numeric, one-time-code, spaces allowed (Stage 63: reset only)",
   r.text.includes('inputmode="numeric"') &&
@@ -833,8 +833,8 @@ check("earlier applicant code works, spaces trimmed",
 import { readFileSync } from "node:fs";
 const src62 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62, 30m TTL, no code invalidation on issue",
-  src62.includes("const BUILD_STAGE = 67;") &&
-  src62.includes('SW_CACHE_VERSION = "hb2-v67-1"') &&
+  src62.includes("const BUILD_STAGE = 68;") &&
+  src62.includes('SW_CACHE_VERSION = "hb2-v68-1"') &&
   src62.includes("PASSWORD_CODE_TTL_SECONDS = 30 * 60") &&
   src62.includes("normalizePasswordCode") &&
   !src62.includes("older codes are invalidated"));

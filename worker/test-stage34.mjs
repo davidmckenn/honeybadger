@@ -688,7 +688,7 @@ function topbarOrderOk(html, homeHref, brandText) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":67'));
+check("health: stage 65", r.text.includes('"stage":68'));
 
 r = await call("/");
 check("applicant topbar: brand before hamburger",
@@ -747,7 +747,7 @@ check("js: closed drawer inert at all sizes (Stage 41)",
   !js.includes("drawerQuery"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v67-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v68-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

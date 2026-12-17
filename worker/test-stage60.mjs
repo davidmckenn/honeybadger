@@ -738,7 +738,7 @@ const codeFrom60 = (email) => email?.textContent?.match(/password code is:\s*(\d
 const SEND = "Send code";
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":67'));
+check("health: stage 65", r.text.includes('"stage":68'));
 for (const [path, action] of [
   ["/admin", "/admin/forgot-password"],
   ["/admin/account?tab=create", "/admin/forgot-password"],
@@ -815,8 +815,8 @@ check("app.js: resend countdown disables then re-enables",
 import { readFileSync } from "node:fs";
 const src60 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62, small inline button CSS, no old secondary label",
-  src60.includes("const BUILD_STAGE = 67;") &&
-  src60.includes('SW_CACHE_VERSION = "hb2-v67-1"') &&
+  src60.includes("const BUILD_STAGE = 68;") &&
+  src60.includes('SW_CACHE_VERSION = "hb2-v68-1"') &&
   src60.includes(".send-code-inline") && !src60.includes("min-height: 64px") &&
   src60.includes(SEND) && !src60.includes("Email me a 6-digit code") &&
   !src60.includes("#token="));

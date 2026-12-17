@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 67;
+const BUILD_STAGE = 68;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1710,7 +1710,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v67-1";
+var SW_CACHE_VERSION = "hb2-v68-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -10858,6 +10858,7 @@ ${fontHeadTags()}
 ${pageNavBar(nav === undefined ? defaultPageNav(activePath, title, true) : nav)}
 ${content}
 ${siteFooter(lang)}
+<p class="doc-meta">HONEYBADGER Stage ${BUILD_STAGE}</p>
   </main>
 </div>
 </body>
@@ -11943,7 +11944,7 @@ function statCard(label, value) {
       </div>`;
 }
 
-async function adminOverviewPage(env, admin) {
+async function adminOverviewPage(env, admin, ctx = null) {
   try {
     const [applicants, applications, outbox, opportunities, sources, cap, auditRows] =
       await Promise.all([
@@ -12061,8 +12062,47 @@ async function adminOverviewPage(env, admin) {
           .map((line) => `<li><span>${escapeHtml(line)}</span></li>`)
           .join("")}</ul>`
       : emptyState("Nothing needs your attention right now.");
+    // Stage 68: dashboard Start actually runs. Root cause of
+    // "tapped Start, nothing posted, no audit": the overview
+    // button was only a link to /admin/scraper. It is now a real
+    // POST form (below), and when nothing is published yet the
+    // dashboard load itself triggers one bounded background Start
+    // (claim-guarded 30 min, discovery-lock-safe, kill switch
+    // honoured) so posting does not depend on finding the button.
+    let autoStartBanner = "";
+    if ((opportunityTally.published ?? 0) === 0 && ctx &&
+        typeof ctx.waitUntil === "function") {
+      const trustedActive = sourceRows.filter((row) =>
+        row.is_active && sourceConfig(row).trusted_auto_publish).length;
+      if (trustedActive > 0) {
+        const settings68 = await readAgentSettings(env).catch(() => null);
+        if (settings68?.enabled) {
+          let lastAuto = null;
+          try {
+            const rows68 = await sbSelect(env, "hb2_settings",
+              new URLSearchParams({ select: "key,value",
+                key: "eq.auto_start_status", limit: "1" }));
+            lastAuto = rows68?.[0]?.value?.last_at ?? null;
+          } catch { /* claim read failure: discovery lock still guards */ }
+          const ageMs = lastAuto ? Date.now() - Date.parse(lastAuto) : Infinity;
+          if (!(ageMs >= 0 && ageMs < 30 * 60 * 1000)) {
+            await upsertAgentSetting(env, "auto_start_status",
+              { last_at: nowIso(), trigger: "dashboard" },
+              "Stage 68 dashboard auto-start claim (30 min guard).")
+              .catch(() => {});
+            ctx.waitUntil(startHoneybadger(env, admin, { trigger: "auto" })
+              .catch((error) => console.error("auto-start failed",
+                error && error.status)));
+            autoStartBanner = `<div class="notice"><p><strong>Posting opportunities now…</strong> Nothing is on the homepage yet, so HONEYBADGER started automatically. Refresh this page in a minute, then check the homepage.</p></div>`;
+          } else {
+            autoStartBanner = `<div class="notice"><p><strong>Posting opportunities now…</strong> An automatic Start ran recently. Refresh this page in a minute, then check the homepage.</p></div>`;
+          }
+        }
+      }
+    }
     const content = `
       <h1>Admin overview</h1>
+      ${autoStartBanner}
       <p class="lede">Super admin dashboard. You are the only human
         admin; the crawling and discovery system searches the web for
         opportunities and you review and publish them. Oversight of
@@ -12087,7 +12127,11 @@ async function adminOverviewPage(env, admin) {
         ${statCard("Discovery last run", lastDiscovery ? formatDateUtc(lastDiscovery.at) : "Never")}
       </div>
       <div class="button-row">
-        <a class="button-primary" href="/admin/scraper">▶ Start HONEYBADGER</a>
+        <form method="post" action="/admin/scraper" data-single-submit>
+          ${adminCsrfField(admin)}
+          <input type="hidden" name="action" value="start_honeybadger">
+          <button class="button-primary" type="submit">▶ Start HONEYBADGER</button>
+        </form>
         <a class="button-secondary" href="/admin/post-opportunity">Post opportunity</a>
         <a class="button-secondary" href="/admin/opportunities">Review drafts</a>
         <a class="button-secondary" href="/admin/sources">Discovery sources</a>
@@ -16324,7 +16368,7 @@ async function createScraperResearchRun(env, payload) {
 
 // Stage 51 one-button start: activate+trust pre-reviewed verified pack
 // sources (insert if missing), run scrape+post immediately, plain result.
-async function startHoneybadger(env, admin) {
+async function startHoneybadger(env, admin, options = {}) {
   const now = nowIso();
   const sources = await listSources(env).catch(() => []);
   let activated = 0, trusted = 0, insertedCount = 0;
@@ -16406,6 +16450,7 @@ async function startHoneybadger(env, admin) {
     stole_stale_lock: stoleStale, lock_age_ms: lockAgeMs,
     counts: totals, poster };
   await auditSystem(env, "honeybadger_started", null, null, {
+    trigger: options.trigger ?? "admin",
     activated, inserted: insertedCount, sources_run: sourcesRun,
     batches, remaining, locked, skipped_reason: skippedReason,
     stole_stale_lock: stoleStale,
@@ -18577,7 +18622,7 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
 
   if (path === "/admin") {
     if (!isRead) return adminMethodNotAllowed(admin);
-    return adminOverviewPage(env, admin);
+    return adminOverviewPage(env, admin, ctx);
   }
   if (path === "/admin/post-opportunity") {
     if (isRead) return adminPostOpportunityPage(env, url, admin);

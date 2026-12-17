@@ -683,7 +683,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":67'));
+check("health: stage 65", r.text.includes('"stage":68'));
 
 r = await call("/register");
 check("register: optional profile photo field, multipart",
