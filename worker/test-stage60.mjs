@@ -735,10 +735,10 @@ const capValue = () =>
 // --- Stage 60: prominent Send code button ---
 const PW60 = "Synthetic-Password-60";
 const codeFrom60 = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
-const SEND = "Send 6-digit code to my email";
+const SEND = "Send code";
 reset();
 let r = await call("/health");
-check("health: stage 60", r.text.includes('"stage":60'));
+check("health: stage 61", r.text.includes('"stage":61'));
 for (const [path, action] of [
   ["/admin", "/admin/forgot-password"],
   ["/admin/account?tab=create", "/admin/forgot-password"],
@@ -749,10 +749,10 @@ for (const [path, action] of [
   ["/account-access?tab=forgot", "/forgot-password"],
 ]) {
   r = await call(path);
-  check(`send-code button big primary on ${path}`,
+  check(`send-code button small inline on ${path}`,
     r.response.status === 200 && r.text.includes(SEND) &&
-    r.text.includes('class="button-primary send-code-button"') &&
-    r.text.includes(`action="${action}"`) && r.text.includes('name="email"') &&
+    r.text.includes('class="send-code-inline"') &&
+    r.text.includes(`formaction="${action}"`) && r.text.includes('name="email"') &&
     r.text.includes("data-send-code-button"));
 }
 r = await call("/admin");
@@ -772,10 +772,10 @@ check("admin confirmation: sent/inbox/spam/10 minutes",
   r.text.includes("Check your inbox and spam folder") &&
   r.text.includes("expires in 10 minutes"));
 check("admin confirmation: resend button 60s countdown, email prefilled",
-  r.text.includes("Resend 6-digit code to my email") &&
+  r.text.includes("Resend code") &&
   r.text.includes('data-resend-countdown="60"') &&
   r.text.includes(`value="${ADMIN_EMAIL}"`) &&
-  r.text.includes('action="/admin/forgot-password"'));
+  r.text.includes('formaction="/admin/forgot-password"'));
 check("admin confirmation: code entry form present",
   r.text.includes('action="/admin/auth/confirm"') && r.text.includes('name="code"'));
 // Resend posts correctly and issues a fresh code.
@@ -792,7 +792,7 @@ r = await call("/forgot-password", { form: { email: applicant60.email_normalized
 check("applicant send click: confirmation + resend countdown",
   r.response.status === 200 && r.text.includes("Code sent to your email") &&
   r.text.includes("spam") && r.text.includes('data-resend-countdown="60"') &&
-  r.text.includes("Resend 6-digit code to my email"));
+  r.text.includes("Resend code"));
 // Full admin create flow still works with emailed code.
 reset();
 await seedAdmin();
@@ -812,10 +812,10 @@ check("app.js: resend countdown disables then re-enables",
   r.text.includes("button.disabled = false"));
 import { readFileSync } from "node:fs";
 const src60 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
-check("source: stage 60, big button CSS, no old secondary label",
-  src60.includes("const BUILD_STAGE = 60;") &&
-  src60.includes('SW_CACHE_VERSION = "hb2-v60-1"') &&
-  src60.includes(".send-code-button") && src60.includes("min-height: 64px") &&
+check("source: stage 61, small inline button CSS, no old secondary label",
+  src60.includes("const BUILD_STAGE = 61;") &&
+  src60.includes('SW_CACHE_VERSION = "hb2-v61-1"') &&
+  src60.includes(".send-code-inline") && !src60.includes("min-height: 64px") &&
   src60.includes(SEND) && !src60.includes("Email me a 6-digit code") &&
   !src60.includes("#token="));
 check("gates: cap 0", capValue() === 0);

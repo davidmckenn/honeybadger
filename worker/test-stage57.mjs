@@ -737,7 +737,7 @@ const PW57 = "Synthetic-Password-57";
 const codeFrom = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 60", r.text.includes('"stage":60'));
+check("health: stage 61", r.text.includes('"stage":61'));
 for (const [tab,label] of [["signin","Applicant account"],["create","Create applicant account"],["admin","Admin account"],["forgot","Forgot password"]]) {
   r = await call(`/account-access?tab=${tab}`);
   check(`account-access tab ${tab}: tabs + plain door label`,
@@ -748,7 +748,7 @@ for (const [tab,label] of [["signin","Applicant account"],["create","Create appl
 r = await call("/account-access?tab=admin");
 check("admin tab: sign-in + create admin password code forms",
   r.text.includes('action="/admin/sign-in"') && r.text.includes("Create admin password") &&
-  r.text.includes('name="code"') && r.text.includes("Send 6-digit code to my email"));
+  r.text.includes('name="code"') && r.text.includes("Send code"));
 r = await call("/account-access?tab=forgot");
 check("forgot tab: code request + code entry, no link",
   r.text.includes('action="/forgot-password"') && r.text.includes('name="code"') && !r.text.includes("set-password link"));

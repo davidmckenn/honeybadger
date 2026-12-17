@@ -705,7 +705,7 @@ const A = new URL("./assets/", import.meta.url).pathname;
 
 reset();
 let r = await call("/health");
-check("health: stage 60", r.text.includes('"stage":60'));
+check("health: stage 61", r.text.includes('"stage":61'));
 
 check("mascot-states.png archived, not in assets root (Stage 26)",
   !existsSync(A + "mascot-states.png") &&
@@ -768,7 +768,7 @@ check("home: no mascot wrap/state markup",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36, no states sprite precached",
-  sw.includes('SW_CACHE_VERSION = "hb2-v60-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v61-1"') &&
   !sw.includes("mascot-states") &&
   sw.includes('"/assets/mascot.png"'));
 const uploadList = existsSync(new URL("./preview-upload.py", import.meta.url))

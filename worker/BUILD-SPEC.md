@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-060
+Version: HB2-WORKER-SPEC-061
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4559,3 +4559,30 @@ Founder: add a button to click for the system to send the code.
   health/SW/BUILD_STAGE 59→60, send-button label, and generic-page comparisons normalised for the submitted email echo in suites 2/5.
   Gates unchanged: send cap 0. No upload, deploy, migration or
   push in this stage.
+
+## Stage 61 — small Send code button at end of code field
+
+Founder correction: the button should be at the end of the
+6-digit code field, very small like Show at the end of password.
+
+- Code entry form now renders a `.code-row`: code input plus a
+  small **Send code** button inline at its right end, sharing the
+  exact `.password-toggle` style/size (44px min-height, 14px).
+  The Stage 60 big 64px full-width button and separate send form
+  are removed.
+- The small button submits the same form via
+  `formaction` to `/admin/forgot-password` or `/forgot-password`
+  with `formnovalidate`, carrying the email typed on the page;
+  empty code/password fields do not block sending. Turnstile
+  widget, when configured, sits in the code-entry form.
+- Confirmation pages show the same small button as
+  **Resend code** with the 60-second countdown. Works on
+  `/admin`, admin create/forgot/account-access and applicant
+  forgot/account-access/confirm pages.
+- Single-submit JS now disables the actual submitter button.
+- BUILD_STAGE 61, SW cache hb2-v61-1. Tests: new
+  `test-stage61.mjs` (17 checks). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 60→61 in suites 2-60; suites 57-60
+  send/resend label and formaction assertions updated to the
+  small inline button. Gates unchanged: send cap 0. No upload,
+  deploy, migration or push in this stage.
