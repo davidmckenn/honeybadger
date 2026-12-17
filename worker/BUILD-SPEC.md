@@ -4441,3 +4441,39 @@ reset a forgotten one; it never signs anyone in by itself.
 - Gates unchanged: send cap 0, applicant-approval sending gate
   untouched, agents still have no publish/send tool. No upload,
   deploy, migration or push in this stage.
+
+## Stage 57: simple account system, 6-digit codes (2026-12-17)
+
+Founder: login difficult, email-link signup/signin boring; admin and
+applicant should create an account and sign in any time.
+
+- One clear account page `/account-access` with tabs Sign in /
+  Create account / Admin account / Forgot password. Plain door labels:
+  "Applicant account" vs "Admin account" (separate doors). Nav
+  sign-in/create-account links point at the tabs; existing
+  `/sign-in`, `/register`, `/admin/sign-in` routes keep working.
+- Applicant create account: email + password + consents, immediate
+  sign-in, 30-day session (unchanged). Sign in any time with
+  email + password.
+- No email links anywhere: first-set/forgot (applicant) and
+  create/reset admin password use a one-time **6-digit code** emailed
+  to the account address, typed on the same account page with email +
+  new password. Code digest only stored
+  (`password-code:<scope>:<identity>:<code>` SHA-256) in the existing
+  token tables/purposes — no migration. 10-minute expiry, single-use
+  via existing consume RPCs, older codes invalidated, existing rate
+  limits (request + confirm) unchanged, generic responses unchanged
+  (no enumeration). Weak password never burns the code.
+- Set-password link pages/copy removed; confirm endpoints now accept
+  email + code + new password. Success revokes old sessions, fresh
+  30-day session.
+- BUILD_STAGE 57, SW cache hb2-v57-1. Tests: new
+  `test-stage57.mjs` (18 checks: tabs/doors, signup, sign-in,
+  forgot code wrong/correct, admin code create + sign-in, source
+  scan no links, cap 0). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 56→57 in suites 2–56; suites 2/3/5/53
+  token-from-email assertions converted to 6-digit code entry
+  (email + code forms, code-hash formula, tampered/expired code);
+  suite 7 confirm-session case likewise. Suites 2–57: 2,427 checks.
+- Gates unchanged: send cap 0, applicant-approval sending gate
+  untouched. No upload, deploy, migration or push in this stage.

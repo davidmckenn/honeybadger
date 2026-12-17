@@ -693,7 +693,7 @@ import { readFileSync, existsSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 56", r.text.includes('"stage":56'));
+check("health: stage 57", r.text.includes('"stage":57'));
 
 const css = (await call("/assets/app.css")).text;
 const STATES22 = ["dance","flip","notes","making","waking",
@@ -818,7 +818,7 @@ check("notifications: rendered without mascot markers",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36, no sprites precached",
-  sw.includes('SW_CACHE_VERSION = "hb2-v56-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v57-1"') &&
   !sw.includes("mascot-closeup-sprite"));
 const uploadList = existsSync(new URL("./preview-upload.py", import.meta.url))
   ? readFileSync(new URL("./preview-upload.py", import.meta.url), "utf8")

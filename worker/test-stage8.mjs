@@ -1563,7 +1563,7 @@ async function main() {
 
   // Health + CSP.
   r = await call("/health");
-  check("health: stage 56", r.text.includes('"stage":56'));
+  check("health: stage 57", r.text.includes('"stage":57'));
   r = await call("/");
   const csp = r.response.headers.get("content-security-policy") ?? "";
   check("csp: no inline allowances, https images for logos",

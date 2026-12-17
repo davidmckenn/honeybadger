@@ -681,15 +681,12 @@ async function main() {
   });
   check("next: forgot-password generic page", r.text.includes("Check your email"));
   const linkEmail = sentEmails[emailsBefore];
-  check("next: email link carries return path in fragment",
-    Boolean(linkEmail) &&
-      linkEmail.textContent.includes(
-        `&next=%2Fopportunity%2F${oppScholarship.id}`,
-      ));
-  const rawToken = linkEmail.textContent.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
+  check("next: email carries 6-digit code, no link",
+    Boolean(linkEmail) && /password code is:\s*\d{6}/.test(linkEmail.textContent) && !linkEmail.textContent.includes("#token="));
+  const rawToken = linkEmail.textContent.match(/password code is:\s*(\d{6})/)?.[1];
   r = await call(env, "/auth/confirm", {
     headers: IP(7),
-    form: { token: rawToken, next: `/opportunity/${oppScholarship.id}`, password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", },
+    form: { email: "seeker@example.invalid", code: rawToken, next: `/opportunity/${oppScholarship.id}`, password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", },
   });
   check("next: confirm redirects to return path",
     r.response.status === 303 &&
@@ -704,10 +701,10 @@ async function main() {
   const evilEmail = sentEmails[emailsBefore2];
   check("next: external URL never embedded in email link",
     Boolean(evilEmail) && !evilEmail.textContent.includes("evil.example"));
-  const rawToken2 = evilEmail.textContent.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
+  const rawToken2 = evilEmail.textContent.match(/password code is:\s*(\d{6})/)?.[1];
   r = await call(env, "/auth/confirm", {
     headers: IP(8),
-    form: { token: rawToken2, next: "//evil.example/phish", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", },
+    form: { email: "seeker@example.invalid", code: rawToken2, next: "//evil.example/phish", password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", },
   });
   check("next: protocol-relative path rejected, falls back to /account",
     r.response.status === 303 &&
@@ -715,7 +712,7 @@ async function main() {
 
   // 9. Health.
   r = await call(env, "/health", { headers: IP(9) });
-  check("health: stage 56", r.text.includes('"stage":56'));
+  check("health: stage 57", r.text.includes('"stage":57'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

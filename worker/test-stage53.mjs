@@ -747,11 +747,11 @@ import { readFileSync } from "node:fs";
 const PW = "Synthetic-Password-53";
 const PW_NEW = "Synthetic-Password-New-53";
 const tokenFrom = (email) =>
-  email?.textContent?.match(/#token=([A-Za-z0-9_-]+)/)?.[1] ?? null;
+  email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 
 reset();
 let r = await call("/health");
-check("health: stage 56", r.text.includes('"stage":56'));
+check("health: stage 57", r.text.includes('"stage":57'));
 
 r = await call("/sign-in");
 check("sign-in page: email + password, show/hide, caps warning, forgot link",
@@ -853,12 +853,12 @@ check("legacy forgot: generic page + set-password link emailed",
     brevoCalls[brevoCalls.length - 1].subject.includes("Set your") &&
     db.hb2_login_tokens.at(-1).purpose === "set_password");
 r = await call("/auth/confirm", { form: {
-  token: legacyToken, password: "short", confirm_password: "short",
+  email: "legacy@example.invalid", code: legacyToken, password: "short", confirm_password: "short",
 } });
 check("set-password weak: 400, token unburned",
   r.response.status === 400 && !db.hb2_login_tokens.at(-1).consumed_at);
 r = await call("/auth/confirm", { form: {
-  token: legacyToken, password: PW, confirm_password: PW,
+  email: "legacy@example.invalid", code: legacyToken, password: PW, confirm_password: PW,
 } });
 check("set-password valid: 303, hash stored, old sessions revoked",
   r.response.status === 303 &&
@@ -879,7 +879,7 @@ check("legacy login after set: 303", r.response.status === 303);
 await call("/forgot-password", { form: { email: "legacy@example.invalid" } });
 const resetToken = tokenFrom(brevoCalls[brevoCalls.length - 1]);
 r = await call("/auth/confirm", { form: {
-  token: resetToken, password: PW_NEW, confirm_password: PW_NEW,
+  email: "legacy@example.invalid", code: resetToken, password: PW_NEW, confirm_password: PW_NEW,
 } });
 check("reset valid: 303", r.response.status === 303);
 r = await call("/sign-in", {
@@ -934,7 +934,7 @@ check("admin forgot: set-password link emailed, purpose recorded",
   r.response.status === 200 && Boolean(adminToken) &&
     db.hb2_admin_login_tokens.at(-1).purpose === "admin_set_password");
 r = await call("/admin/auth/confirm", { form: {
-  token: adminToken, password: PW, confirm_password: PW,
+  email: ADMIN_EMAIL, code: adminToken, password: PW, confirm_password: PW,
 } });
 const adminCookie = r.response.headers.get("set-cookie") ?? "";
 check("admin set-password: 303 /admin, 30-day /admin cookie, hash stored",

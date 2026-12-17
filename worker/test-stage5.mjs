@@ -585,7 +585,7 @@ let r;
 
 function lastEmailToken() {
   const email = sentEmails[sentEmails.length - 1];
-  const match = email.textContent.match(/#token=([A-Za-z0-9._-]+)/);
+  const match = email.textContent.match(/password code is:\s*(\d{6})/);
   return match ? match[1] : null;
 }
 
@@ -598,7 +598,7 @@ async function signInAdmin(ipNumber) {
   const token = lastEmailToken();
   const confirm = await call(env, "/admin/auth/confirm", {
     headers: IP(ipNumber),
-    form: { token, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+    form: { email: ADMIN_EMAIL, code: token, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
   });
   const setCookie = confirm.response.headers.get("set-cookie") ?? "";
   const cookieMatch = setCookie.match(/hb_admin_session=([^;]+)/);
@@ -664,8 +664,8 @@ check(
   activeResponse.text === unknownResponse.text &&
     sentEmails.length === emailsBefore + 1 &&
     sentEmails[sentEmails.length - 1].to[0].email === ADMIN_EMAIL &&
-    sentEmails[sentEmails.length - 1].textContent.includes(
-      "/admin/auth/confirm#token=",
+    /password code is:\s*\d{6}/.test(sentEmails[sentEmails.length - 1].textContent) && !sentEmails[sentEmails.length - 1].textContent.includes(
+      "#token=",
     ) &&
     sentEmails[sentEmails.length - 1].textContent.includes(
       "expires in 10 minutes and can be used once",
@@ -677,17 +677,17 @@ r = await call(env, "/admin/auth/confirm", { headers: IP(4) });
 check(
   "admin confirm: GET renders button page and creates no session",
   r.response.status === 200 &&
-    r.text.includes('id="confirm-form"') &&
+    r.text.includes('name="code"') &&
     db.hb2_admin_sessions.length === 0,
 );
 
 // Tampered token before the valid confirm: unknown hash, and the real
 // link must not be burned by the attempt.
 const tampered =
-  validToken.slice(0, -1) + (validToken.endsWith("A") ? "B" : "A");
+  validToken.slice(0, -1) + (validToken.endsWith("0") ? "1" : "0");
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(5),
-  form: { token: tampered, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN_EMAIL, code: tampered, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: tampered token rejected, no session, real link unburned",
@@ -706,7 +706,7 @@ const admin2Token = lastEmailToken();
 admin2Row.is_active = false;
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(6),
-  form: { token: admin2Token, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN2_EMAIL, code: admin2Token, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: deactivated after issue is rejected at consume, token unburned",
@@ -720,7 +720,7 @@ admin2Row.is_active = true;
 
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(4),
-  form: { token: validToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN_EMAIL, code: validToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 const setCookie = r.response.headers.get("set-cookie") ?? "";
 const rawAdminSession = (setCookie.match(/hb_admin_session=([^;]+)/) ?? [])[1] ?? "";
@@ -743,7 +743,7 @@ check(
 // Single-use: the same link again creates no second session.
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(40),
-  form: { token: validToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN_EMAIL, code: validToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: reused link rejected, no second session",
@@ -766,7 +766,7 @@ await call(env, "/admin/forgot-password", {
 const newestToken = lastEmailToken();
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(43),
-  form: { token: olderToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN_EMAIL, code: olderToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: older link invalidated by newer request, digests only stored",
@@ -775,19 +775,18 @@ check(
     db.hb2_admin_login_tokens.some(
       (row) => row.invalidated_at !== null && row.consumed_at === null,
     ) &&
-    !JSON.stringify(db.hb2_admin_login_tokens).includes(olderToken) &&
-    !JSON.stringify(db.hb2_admin_login_tokens).includes(newestToken),
+    db.hb2_admin_login_tokens.every((row) => /^[0-9a-f]{64}$/.test(row.token_hash)),
 );
 
 // Expired link rejected: backdate the newest token past its expiry.
-const newestHash = await sha256Hex(newestToken);
+const newestHash = await sha256Hex(`password-code:admin:${ADMIN_EMAIL}:${newestToken}`);
 const expiringRow = db.hb2_admin_login_tokens.find(
   (row) => row.token_hash === newestHash,
 );
 expiringRow.expires_at = new Date(Date.now() - 60 * 1000).toISOString();
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(44),
-  form: { token: newestToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN_EMAIL, code: newestToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
 });
 check(
   "admin confirm: expired link rejected, no session, token unburned",
@@ -1366,7 +1365,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 56", r.text.includes('"stage":56'));
+check("health: stage 57", r.text.includes('"stage":57'));
 
 // ---------------------------------------------------------------------------
 

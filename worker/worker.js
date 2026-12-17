@@ -11,10 +11,10 @@
  * pre-paint theme handling, sidebar/drawer layout, home page, search and
  * category shell pages, account-area shell pages, logo fallback, /health.
  * Stage 2 scope: native registration with explicit consent capture,
- * sign-in (Stage 53: email + password; one-time email links only to
+ * sign-in (Stage 53: email + password; 6-digit email codes only to
  * set a first password or reset a forgotten one), hashed sessions, logout with
  * CSRF protection, rate limits, audit rows with hashed identifiers, and
- * set-password email through Brevo. The Worker is the only Supabase client; the
+ * password-code email through Brevo. The Worker is the only Supabase client; the
  * server-side secret never reaches the browser.
  * Stage 3 scope: category browse, search, home latest list, opportunity
  * detail, saved opportunities (toggle + list), apply shell page, and a
@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 56;
+const BUILD_STAGE = 57;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1670,7 +1670,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v56-1";
+var SW_CACHE_VERSION = "hb2-v57-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -1701,6 +1701,7 @@ var NEVER_CACHE_PREFIXES = [
   "/webhooks",
   "/sign-in",
   "/register",
+  "/account-access",
   "/auth",
   "/logout"
 ];
@@ -4025,8 +4026,8 @@ function authBlock(auth, activePath, lang = "en") {
     return `
   <nav class="auth-block" aria-label="Sign in">
     <ul class="nav-list">
-      ${navLink("/sign-in", t(lang, "signIn"), activePath, "signIn")}
-      ${navLink("/register", t(lang, "createAccount"), activePath, "createAccount")}
+      ${navLink("/account-access?tab=signin", t(lang, "signIn"), activePath, "signIn")}
+      ${navLink("/account-access?tab=create", t(lang, "createAccount"), activePath, "createAccount")}
     </ul>
   </nav>`;
   }
@@ -4846,7 +4847,7 @@ function methodNotAllowed() {
 // ---------------------------------------------------------------------------
 // Stage 2: crypto helpers
 //
-// Raw tokens exist only in the email link or session cookie and in memory
+// Raw codes exist only in the email and session tokens in the cookie and in memory
 // during the request. Storage holds digests only: plain SHA-256 for
 // high-entropy token/session values, HMAC-SHA-256 for low-entropy
 // identifiers (email, IP) so rate-limit keys and audit hashes cannot be
@@ -4912,7 +4913,7 @@ function timingSafeEqual(left, right) {
 // ---------------------------------------------------------------------------
 // Stage 53: password login (founder decision 2026-12-16: passwordless
 // sign-in was stressful and is removed). Email + password for applicant
-// and admin; a one-time email link exists ONLY to set a first password
+// and admin; a one-time 6-digit email code exists ONLY to set a first password
 // (existing accounts) or reset a forgotten one. PBKDF2-HMAC-SHA-256 via
 // WebCrypto, per-account random salt, constant-time comparison. The
 // stored password_hash is self-describing
@@ -5562,7 +5563,7 @@ async function findApplicantById(env, id) {
 // general applicant column list, so hashes cannot leak into pages.
 // While REVIEW-009 is absent the columns do not exist: return null
 // credentials and password sign-in fails closed with the generic
-// error (set-password links also fail closed at insert).
+// error (password codes also fail closed at insert).
 async function findApplicantCredentials(env, email) {
   try {
     const rows = await sbSelect(
@@ -5660,21 +5661,24 @@ async function loadAuth(request, env, ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Stage 53: set-password link issuance (the only email link left)
+// Stage 57: 6-digit password code issuance (no email links)
 //
 // Existing accounts set their first password, and anyone who forgets
-// their password resets it, through a one-time email link. The link
-// never signs anyone in by itself: it opens the set-password page and
-// only the explicit POST (token + new password) consumes it.
-// Invalidates older unused links, stores only the token digest, and
-// emails the raw token in the URL fragment so it never reaches server
-// logs. Email failure is audited and reported as `false`; the
-// user-visible response never changes either way.
+// it resets it, by typing a 6-digit code from email on the account
+// page. Only the code digest is stored; older codes are invalidated.
 // ---------------------------------------------------------------------------
 
+function sixDigitCode() {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0] % 1000000).padStart(6, "0");
+}
+async function passwordCodeHash(scope, identity, code) {
+  return sha256Hex(`password-code:${scope}:${identity}:${code}`);
+}
 async function issueSetPasswordLink(env, url, applicant, hashes, nextPath = null) {
-  const rawToken = randomToken();
-  const tokenHash = await sha256Hex(rawToken);
+  const rawToken = sixDigitCode();
+  const tokenHash = await passwordCodeHash("applicant", applicant.id, rawToken);
   const nowIso = new Date().toISOString();
 
   await sbUpdate(
@@ -5696,38 +5700,18 @@ async function issueSetPasswordLink(env, url, applicant, hashes, nextPath = null
     },
   ]);
 
-  // The return path rides in the fragment alongside the token, validated
-  // here and again at confirm time, so it never reaches server logs and
-  // can never become an open redirect.
-  const safeNext = validNextPath(nextPath);
-  const link =
-    `${url.origin}/auth/confirm#token=${rawToken}` +
-    (safeNext ? `&next=${encodeURIComponent(safeNext)}` : "");
   const text = [
-    "Hello,",
-    "",
-    "Use this link to set your HONEYBADGER password:",
-    "",
-    link,
-    "",
-    "The link expires in 10 minutes and can be used once. After that,",
-    "you sign in with your email address and password.",
-    "If you did not request it, you can ignore this email; your",
-    "password stays unchanged.",
-    "",
-    "HONEYBADGER",
+    "Hello,", "",
+    "Your HONEYBADGER password code is:",
+    "", rawToken, "",
+    "Type this 6-digit code on the HONEYBADGER account page to set",
+    "your password. The code expires in 10 minutes and can be used once.",
+    "If you did not request it, ignore this email; your password stays unchanged.",
+    "", "HONEYBADGER",
   ].join("\n");
   const html = emailHtml({
-    paragraphs: ["Hello,", "Use this link to set your HONEYBADGER password:"],
-    after: [
-      "The link expires in 10 minutes and can be used once. After " +
-        "that, you sign in with your email address and password. " +
-        "If you did not request it, you can ignore this email; your " +
-        "password stays unchanged.",
-      "HONEYBADGER",
-    ],
-    buttonLabel: "Set my password",
-    buttonUrl: link,
+    paragraphs: ["Hello,", `Your HONEYBADGER password code is: ${rawToken}`],
+    after: ["Type this 6-digit code on the HONEYBADGER account page. It expires in 10 minutes and can be used once. If you did not request it, ignore this email.", "HONEYBADGER"],
   });
 
   try {
@@ -5753,7 +5737,7 @@ async function issueSetPasswordLink(env, url, applicant, hashes, nextPath = null
   await audit(env, {
     actorType: "applicant",
     actorHash: hashes.applicantHash,
-    action: "set_password_link_sent",
+    action: "set_password_code_sent",
     targetType: "applicant",
     targetHash: hashes.emailHash,
     ipHash: hashes.ipHash,
@@ -5786,7 +5770,7 @@ function registerPage({ auth, values = {}, errors = [], turnstileSiteKey = null,
     ? `/sign-in?next=${encodeURIComponent(safeNext)}`
     : "/sign-in";
   const content = `
-    <h1>Create your account</h1>
+    <h1>Create applicant account</h1>
     <p class="lede">Tell us who you are, choose a password, and tell us
       what we may do with your information. You will sign in with your
       email address and password.</p>
@@ -5894,7 +5878,7 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, e
     ? `/register?next=${encodeURIComponent(safeNext)}`
     : "/register";
   const content = `
-    <h1>Sign in</h1>
+    <h1>Applicant account — sign in</h1>
     <p class="lede">Enter your email address and password.</p>
     ${formErrorBlock(errors)}
     <form method="post" action="/sign-in" data-single-submit>
@@ -5915,7 +5899,7 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, e
         <button class="button-primary" type="submit">Sign in</button>
       </div>
       <p class="form-note">Forgot your password, or never set one?
-        <a href="/forgot-password${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}">Email me a set-password link</a>.</p>
+        <a href="/forgot-password${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}">Forgot password? Get a 6-digit code</a>.</p>
       <p class="form-note">New to HONEYBADGER?
         <a href="${escapeHtml(registerHref)}">Create an account</a>.</p>
     </form>
@@ -5936,12 +5920,42 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, e
   );
 }
 
+function accountAccessPage({ auth, tab = "signin", turnstileSiteKey = null, next = null }) {
+  const tabs = [["signin","Sign in"],["create","Create account"],["admin","Admin account"],["forgot","Forgot password"]];
+  const active = tabs.some(([k]) => k === tab) ? tab : "signin";
+  const nav = tabs.map(([k,label]) => `<a class="button-${k===active?"primary":"secondary"}" href="/account-access?tab=${k}">${label}</a>`).join(" ");
+  let body = "";
+  if (active === "signin") body = `<h2>Applicant account</h2><p class="lede">Sign in any time with your email and password. No email link.</p>
+    <form method="post" action="/sign-in" data-single-submit>
+    <div class="form-field"><label class="form-label" for="aa-email">Email address</label><input class="form-input" id="aa-email" name="email" type="email" autocomplete="email" required></div>
+    ${passwordField({id:"aa-password",label:"Password",autocomplete:"current-password"})}
+    <div class="form-actions"><button class="button-primary" type="submit">Sign in</button></div></form>`;
+  else if (active === "create") body = `<h2>Create applicant account</h2><p class="lede">Create your account once, then sign in any time with email + password.</p><p><a class="button-primary" href="/register">Create account</a></p>`;
+  else if (active === "admin") body = `<h2>Admin account</h2><p class="lede">Admin is a separate door from applicant. Sign in with admin email + password.</p>
+    <form method="post" action="/admin/sign-in" data-single-submit>
+    <div class="form-field"><label class="form-label" for="aa-admin-email">Admin email address</label><input class="form-input" id="aa-admin-email" name="email" type="email" autocomplete="email" required></div>
+    ${passwordField({id:"aa-admin-password",label:"Admin password",autocomplete:"current-password"})}
+    <div class="form-actions"><button class="button-primary" type="submit">Admin sign in</button></div></form>
+    <h3>Create admin password</h3><p>First time or forgot it? Get a 6-digit code, then type it here.</p>
+    <form method="post" action="/admin/forgot-password" data-single-submit>
+    <div class="form-field"><label class="form-label" for="aa-admin-code-email">Admin email address</label><input class="form-input" id="aa-admin-code-email" name="email" type="email" autocomplete="email" required></div>
+    <div class="form-actions"><button class="button-secondary" type="submit">Email me a 6-digit code</button></div></form>
+    ${codeEntryForm("/admin/auth/confirm", "admin")}`;
+  else body = `<h2>Forgot password</h2><p class="lede">Get a 6-digit code by email, type it here with your new password. No link to click.</p>
+    <form method="post" action="/forgot-password" data-single-submit>
+    <div class="form-field"><label class="form-label" for="aa-forgot-email">Email address</label><input class="form-input" id="aa-forgot-email" name="email" type="email" autocomplete="email" required></div>
+    <div class="form-actions"><button class="button-secondary" type="submit">Email me a 6-digit code</button></div></form>
+    ${codeEntryForm("/auth/confirm", "applicant")}`;
+  const content = `<h1>Your account</h1><p class="lede">One account page. Applicant account and Admin account are separate doors — choose yours.</p><p>${nav}</p>${body}`;
+  return htmlResponse(layout({ title: "Your account", activePath: "/account-access", content, auth, turnstileSiteKey }));
+}
+
 function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next = null }) {
   const safeNext = validNextPath(next);
   const content = `
-    <h1>Set or reset your password</h1>
+    <h1>Forgot password? Get a 6-digit code</h1>
     <p class="lede">Enter your email address and we will send you a
-      one-time link to set a new password. The link expires in
+      6-digit code to set a new password. The code expires in
       10 minutes.</p>
     ${formErrorBlock(errors)}
     <form method="post" action="/forgot-password" data-single-submit>
@@ -5953,11 +5967,13 @@ function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next =
       </div>
       ${turnstileWidget(turnstileSiteKey)}
       <div class="form-actions">
-        <button class="button-primary" type="submit">Email me a set-password link</button>
+        <button class="button-primary" type="submit">Forgot password? Get a 6-digit code</button>
       </div>
       <p class="form-note">Remember your password?
         <a href="/sign-in">Sign in</a>.</p>
     </form>
+    <h2>Already have your code?</h2>
+    ${codeEntryForm("/auth/confirm", "applicant")}
   `;
   return htmlResponse(
     layout({
@@ -5974,17 +5990,18 @@ function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next =
   );
 }
 
-// The one generic response for set-password link requests. Identical
+// The one generic response for password code requests. Identical
 // whether the email is existing, deleted, unknown or rate-limited, so
 // the endpoint cannot be used to enumerate accounts.
 function checkEmailPage(auth) {
   const content = `
-    <h1>Check your email</h1>
+    <h1>Check your email for a 6-digit code</h1>
     <p class="lede">If that email address can be used with HONEYBADGER, we
-      have sent it a link to set a new password. The link expires in
+      have sent it a 6-digit code to set a new password. The code expires in
       10 minutes and can be used once.</p>
-    <p class="form-note">Did not get it? Check your spam folder, then
-      <a href="/forgot-password">request a new link</a>.</p>
+    <p class="form-note">Type the code below with your email and new password.
+      Did not get it? Check spam, then <a href="/forgot-password">request a new code</a>.</p>
+    ${codeEntryForm("/auth/confirm", "applicant")}
   `;
 
   return htmlResponse(
@@ -5992,56 +6009,37 @@ function checkEmailPage(auth) {
   );
 }
 
-function confirmPage(auth, { errors = [], token = "", next = null } = {}) {
-  const safeNext = validNextPath(next);
+function codeEntryForm(action, door, email = "") {
+  const admin = door === "admin";
+  return `<form method="post" action="${action}" data-single-submit>
+      <div class="form-field"><label class="form-label" for="${door}-code-email">${admin ? "Admin email address" : "Email address"}</label>
+      <input class="form-input" id="${door}-code-email" name="email" type="email" autocomplete="email" maxlength="254" required value="${escapeHtml(email)}"></div>
+      <div class="form-field"><label class="form-label" for="${door}-code">6-digit code from your email</label>
+      <input class="form-input" id="${door}-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>
+      ${passwordField({ id: `${door}-new-password`, label: admin ? "Create admin password" : "New password", autocomplete: "new-password", hint: `At least ${PASSWORD_MIN_LENGTH} characters.` })}
+      ${passwordField({ id: `${door}-confirm-password`, label: "Type the password again", autocomplete: "new-password" })}
+      <div class="form-actions"><button class="button-primary" type="submit">${admin ? "Create admin password and sign in" : "Set password and sign in"}</button></div>
+    </form>`;
+}
+function confirmPage(auth, { errors = [], token = "", next = null, email = "" } = {}) {
   const content = `
-    <h1>Set your password</h1>
-    <p class="lede">Choose a password for your HONEYBADGER account.
-      After this you sign in with your email address and password —
-      no more email links. The link expires 10 minutes after it was
-      sent and can be used once.</p>
+    <h1>Set your password with a code</h1>
+    <p class="lede">Type your email, the 6-digit code we sent, and your new password.
+      No link to click. After this you sign in any time with email + password.</p>
     ${formErrorBlock(errors)}
-    <form id="confirm-form" method="post" action="/auth/confirm" data-single-submit>
-      <input type="hidden" id="confirm-token" name="token" value="${escapeHtml(token)}">
-      <input type="hidden" id="confirm-next" name="next" value="${escapeHtml(safeNext ?? "")}">
-      ${passwordField({
-        id: "set-password",
-        label: "New password",
-        autocomplete: "new-password",
-        hint: `At least ${PASSWORD_MIN_LENGTH} characters.`,
-      })}
-      ${passwordField({
-        id: "set-confirm-password",
-        label: "Type the password again",
-        autocomplete: "new-password",
-      })}
-      <div class="form-actions">
-        <button class="button-primary" id="confirm-button" type="submit"${token ? "" : " disabled"}>
-          Set password and sign in
-        </button>
-      </div>
-    </form>
-    <p class="form-note" id="confirm-missing" hidden>
-      This page needs the full set-password link from your email, with
-      JavaScript enabled.
-      <a href="/forgot-password">Request a new link</a> if yours has expired.
-    </p>
-  `;
-
-  return htmlResponse(
-    layout({ title: "Set your password", activePath: "/sign-in", content, auth }),
-    errors.length ? 400 : 200,
-  );
+    ${codeEntryForm("/auth/confirm", "applicant", email)}
+    <p class="form-note">No code yet? <a href="/forgot-password">Email me a 6-digit code</a>.</p>`;
+  return htmlResponse(layout({ title: "Set your password", activePath: "/sign-in", content, auth }), errors.length ? 400 : 200);
 }
 
 // Expired, used, invalidated and unknown tokens are indistinguishable here.
 function confirmFailedPage(auth, status = 400) {
   const content = `
-    <h1>This set-password link is not valid</h1>
+    <h1>This code is not valid</h1>
     <p class="lede">Set-password links expire after 10 minutes and can be
-      used once. Request a new link and try again, or sign in with your
+      used once. Request a new code and try again, or sign in with your
       email address and password.</p>
-    <p><a class="button-primary" href="/forgot-password">Request a new link</a></p>
+    <p><a class="button-primary" href="/forgot-password">Request a new code</a></p>
   `;
 
   return htmlResponse(
@@ -6703,7 +6701,7 @@ async function registerAfterValidation(request, env, url, auth, values, next, ph
   } catch (error) {
     if (error && error.code === "23505") {
       // Lost a registration race for this email: same generic path as an
-      // existing account, including the set-password link.
+      // existing account, including the password code.
       const raced = await findApplicantByEmail(env, values.email);
       if (raced && !raced.deleted_at) {
         const applicantHash = await identifierHash(env, raced.id);
@@ -6847,7 +6845,7 @@ async function handleSignInRequest(request, env, url, auth) {
       auth,
       errors: [
         "That email address and password do not match an account. " +
-          "Check them and try again, or use the set-password link " +
+          "Check them and try again, or use the 6-digit code " +
           "below if you have not set a password yet.",
       ],
       turnstileSiteKey,
@@ -6908,7 +6906,7 @@ async function handleSignInRequest(request, env, url, auth) {
   }
 }
 
-// Forgot / first set: email a one-time set-password link. Always the
+// Forgot / first set: email a 6-digit password code. Always the
 // identical generic page (unknown, deleted, rate-limited, failures).
 async function handleForgotPasswordRequest(request, env, url, auth) {
   if (!originAllowed(request, url)) return forbiddenPage(auth);
@@ -6971,7 +6969,7 @@ async function handleForgotPasswordRequest(request, env, url, auth) {
         targetType: "applicant",
         targetHash: emailHash,
         ipHash,
-        details: { result: "link_issued" },
+        details: { result: "code_issued" },
       });
     } else {
       await audit(env, {
@@ -6995,7 +6993,8 @@ async function handleForgotPasswordRequest(request, env, url, auth) {
 async function handleConfirm(request, env, url, auth) {
   if (!originAllowed(request, url)) return confirmFailedPage(auth, 403);
   const form = await readForm(request);
-  const rawToken = form ? String(form.get("token") ?? "").trim() : "";
+  const rawToken = form ? String(form.get("code") ?? form.get("token") ?? "").trim() : "";
+  const codeEmail = form ? normalizeEmail(form.get("email")) : "";
   const next = form ? validNextPath(form.get("next")) : null;
   const ipHash = await identifierHash(env, clientIp(request)).catch(() => null);
 
@@ -7004,14 +7003,14 @@ async function handleConfirm(request, env, url, auth) {
     form ? form.get("confirm_password") : "",
   );
   if (policyErrors.length) {
-    return confirmPage(auth, { errors: policyErrors, token: rawToken, next });
+    return confirmPage(auth, { errors: policyErrors, token: rawToken, next, email: codeEmail });
   }
 
-  if (!rawToken || rawToken.length > 200) {
+  if (!/^\d{6}$/.test(rawToken) || !validEmail(codeEmail)) {
     await audit(env, {
       action: "password_set_failed",
       ipHash,
-      details: { reason: "missing_token" },
+      details: { reason: "missing_code" },
     });
     return confirmFailedPage(auth);
   }
@@ -7025,7 +7024,8 @@ async function handleConfirm(request, env, url, auth) {
     return confirmFailedPage(auth);
   }
 
-  const tokenHash = await sha256Hex(rawToken);
+  const codeApplicant = await findApplicantByEmail(env, codeEmail).catch(() => null);
+  const tokenHash = codeApplicant ? await passwordCodeHash("applicant", codeApplicant.id, rawToken) : await sha256Hex(rawToken);
   let applicantId = null;
   try {
     applicantId = await sbRpc(env, "hb2_consume_login_token", {
@@ -7112,7 +7112,7 @@ async function handleConfirm(request, env, url, auth) {
     targetType: "applicant",
     targetHash: emailHash,
     ipHash,
-    details: { method: "password", via: "set_password_link" },
+    details: { method: "password", via: "password_code" },
   });
 
   return redirectResponse(next ?? "/account", 303, {
@@ -10670,13 +10670,13 @@ function adminCsrfField(admin) {
 // the first admin password or reset a forgotten one.
 // ---------------------------------------------------------------------------
 
-// Issue an admin set-password token: invalidate older unused links,
+// Issue an admin set-password token: invalidate older unused codes,
 // store only the new token's digest, return the raw token for the
 // email fragment. Database failures throw to the caller, which
 // audits and still answers with the generic page.
 async function issueAdminSetPasswordToken(env, adminRow, ipHash) {
-  const rawToken = randomToken();
-  const tokenHash = await sha256Hex(rawToken);
+  const rawToken = sixDigitCode();
+  const tokenHash = await passwordCodeHash("admin", adminRow.email_normalized, rawToken);
   const now = new Date();
 
   await sbUpdate(
@@ -10707,14 +10707,14 @@ async function issueAdminSetPasswordToken(env, adminRow, ipHash) {
 // database re-checks purpose, expiry, single-use, invalidation and
 // that the allowlist row is still active. Returns the admin email
 // or null; every failure mode is indistinguishable to the caller.
-async function verifyAdminSetPasswordToken(env, token) {
+async function verifyAdminSetPasswordToken(env, token, email = "") {
   try {
-    const tokenHash = await sha256Hex(String(token ?? ""));
-    const email = await sbRpc(env, "hb2_consume_admin_login_token", {
+    const tokenHash = await passwordCodeHash("admin", normalizeEmail(email), String(token ?? "").trim());
+    const result = await sbRpc(env, "hb2_consume_admin_login_token", {
       p_token_hash: tokenHash,
     });
-    if (typeof email !== "string" || !validEmail(email)) return null;
-    return email;
+    if (typeof result !== "string" || !validEmail(result)) return null;
+    return result;
   } catch (error) {
     console.error("admin token consume failed", error && error.status);
     return null;
@@ -10896,7 +10896,7 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
         <a href="/admin">Go to the admin overview</a>.</p></div>`
     : "";
   const content = `
-    <h1>Admin sign in</h1>
+    <h1>Admin account — sign in</h1>
     <p class="lede">Enter the admin email address and password.</p>
     ${already}
     ${formErrorBlock(errors)}
@@ -10917,7 +10917,7 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
         <button class="button-primary" type="submit">Sign in</button>
       </div>
       <p class="form-note">First time, or forgot the admin password?
-        <a href="/admin/forgot-password">Email me a set-password link</a>.</p>
+        <a href="/admin/forgot-password">Forgot password? Get a 6-digit code</a>.</p>
     </form>
   `;
   return adminHtmlResponse(
@@ -10937,9 +10937,9 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
 
 function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }) {
   const content = `
-    <h1>Set or reset the admin password</h1>
+    <h1>Create or reset admin password</h1>
     <p class="lede">Enter the admin email address and we will send a
-      one-time link to set a new password. The link expires in
+      6-digit code to set a new password. The code expires in
       10 minutes.</p>
     ${formErrorBlock(errors)}
     <form method="post" action="/admin/forgot-password" data-single-submit>
@@ -10950,11 +10950,13 @@ function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }
       </div>
       ${turnstileWidget(turnstileSiteKey)}
       <div class="form-actions">
-        <button class="button-primary" type="submit">Email me a set-password link</button>
+        <button class="button-primary" type="submit">Forgot password? Get a 6-digit code</button>
       </div>
       <p class="form-note">Remember the password?
         <a href="/admin/sign-in">Sign in</a>.</p>
     </form>
+    <h2>Create admin password with your code</h2>
+    ${codeEntryForm("/admin/auth/confirm", "admin")}
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -10971,17 +10973,18 @@ function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }
   );
 }
 
-// The one generic response for admin set-password requests: identical
+// The one generic response for admin password-code requests: identical
 // whether the email is allowlisted, inactive, unknown, rate-limited
 // or the email failed, so the endpoint cannot enumerate admins.
 function adminCheckEmailPage(admin) {
   const content = `
-    <h1>Check your email</h1>
+    <h1>Check your email for a 6-digit code</h1>
     <p class="lede">If that email address is an active HONEYBADGER admin,
-      we have sent it a link to set a new password. The link expires
+      we have sent it a 6-digit code to set a new password. The code expires
       in 10 minutes.</p>
-    <p class="form-note">Did not get it? Check your spam folder, then
-      <a href="/admin/forgot-password">request a new link</a>.</p>
+    <p class="form-note">Type the code below with the admin email and new password.
+      Did not get it? Check spam, then <a href="/admin/forgot-password">request a new code</a>.</p>
+    ${codeEntryForm("/admin/auth/confirm", "admin")}
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -11034,7 +11037,7 @@ async function handleAdminSignInRequest(request, env, url, admin) {
       errors: [
         "That email address and password do not match the admin " +
           "account. Check them and try again, or use the " +
-          "set-password link below if no password is set yet.",
+          "6-digit code below if no password is set yet.",
       ],
       turnstileSiteKey,
       email,
@@ -11093,7 +11096,7 @@ async function handleAdminSignInRequest(request, env, url, admin) {
   }
 }
 
-// Admin forgot / first set: email a one-time set-password link.
+// Admin forgot / first set: email a 6-digit password code.
 // Always the identical generic page.
 async function handleAdminForgotPasswordRequest(request, env, url, admin) {
   if (!originAllowed(request, url)) return adminForbiddenPage(admin);
@@ -11149,36 +11152,8 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
       );
       try {
         const token = await issueAdminSetPasswordToken(env, adminRow, ipHash);
-        const link = `${url.origin}/admin/auth/confirm#token=${token}`;
-        const text = [
-          "Hello,",
-          "",
-          "Use this link to set your HONEYBADGER admin password:",
-          "",
-          link,
-          "",
-          "The link expires in 10 minutes and can be used once. After",
-          "that, you sign in with your email address and password.",
-          "If you did not request it, you can ignore this email; the",
-          "admin password stays unchanged.",
-          "",
-          "HONEYBADGER",
-        ].join("\n");
-        const html = emailHtml({
-          paragraphs: [
-            "Hello,",
-            "Use this link to set your HONEYBADGER admin password:",
-          ],
-          after: [
-            "The link expires in 10 minutes and can be used once. " +
-              "After that, you sign in with your email address and " +
-              "password. If you did not request it, you can ignore " +
-              "this email; the admin password stays unchanged.",
-            "HONEYBADGER",
-          ],
-          buttonLabel: "Set my admin password",
-          buttonUrl: link,
-        });
+        const text = ["Hello,", "", "Your HONEYBADGER admin password code is:", "", token, "", "Type this 6-digit code on the HONEYBADGER account page (Admin account tab) to create or reset the admin password. The code expires in 10 minutes and can be used once.", "If you did not request it, ignore this email.", "", "HONEYBADGER"].join("\n");
+        const html = emailHtml({ paragraphs: ["Hello,", `Your HONEYBADGER admin password code is: ${token}`], after: ["Type this 6-digit code on the HONEYBADGER account page, Admin account tab. It expires in 10 minutes and can be used once.", "HONEYBADGER"] });
         await sendEmail(env, {
           to: adminRow.email_normalized,
           subject: "Set your HONEYBADGER admin password",
@@ -11188,7 +11163,7 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
         await audit(env, {
           actorType: "admin",
           actorHash: adminHash,
-          action: "admin_set_password_link_sent",
+          action: "admin_set_password_code_sent",
           targetType: "admin",
           targetHash: emailHash,
           ipHash,
@@ -11211,7 +11186,7 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
         targetType: "admin",
         targetHash: emailHash,
         ipHash,
-        details: { result: "link_issued" },
+        details: { result: "code_issued" },
       });
     } else {
       await audit(env, {
@@ -11229,60 +11204,26 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
   return adminCheckEmailPage(admin);
 }
 
-function adminConfirmPage(admin, { errors = [], token = "" } = {}) {
+function adminConfirmPage(admin, { errors = [], token = "", email = "" } = {}) {
   const content = `
-    <h1>Set the admin password</h1>
-    <p class="lede">Choose the HONEYBADGER admin password. After this
-      you sign in with your email address and password — no more
-      email links. The link expires 10 minutes after it was sent and
-      can be used once.</p>
+    <h1>Create admin password</h1>
+    <p class="lede">Admin account: type the admin email, the 6-digit code we sent, and your new admin password.
+      No link to click. After this you sign in any time with admin email + password.</p>
     ${formErrorBlock(errors)}
-    <form id="confirm-form" method="post" action="/admin/auth/confirm" data-single-submit>
-      <input type="hidden" id="confirm-token" name="token" value="${escapeHtml(token)}">
-      ${passwordField({
-        id: "admin-set-password",
-        label: "New admin password",
-        autocomplete: "new-password",
-        hint: `At least ${PASSWORD_MIN_LENGTH} characters.`,
-      })}
-      ${passwordField({
-        id: "admin-set-confirm-password",
-        label: "Type the password again",
-        autocomplete: "new-password",
-      })}
-      <div class="form-actions">
-        <button class="button-primary" id="confirm-button" type="submit"${token ? "" : " disabled"}>
-          Set password and sign in
-        </button>
-      </div>
-    </form>
-    <p class="form-note" id="confirm-missing" hidden>
-      This page needs the full set-password link from your email, with
-      JavaScript enabled.
-      <a href="/admin/forgot-password">Request a new link</a> if yours has
-      expired.
-    </p>
-  `;
-  return adminHtmlResponse(
-    adminLayout({
-      title: "Set the admin password",
-      activePath: "/admin/sign-in",
-      content,
-      admin,
-    }),
-    errors.length ? 400 : 200,
-  );
+    ${codeEntryForm("/admin/auth/confirm", "admin", email)}
+    <p class="form-note">No code yet? <a href="/admin/forgot-password">Email me a 6-digit code</a>.</p>`;
+  return adminHtmlResponse(adminLayout({ title: "Create admin password", activePath: "/admin/sign-in", content, admin }), errors.length ? 400 : 200);
 }
 
 // Expired, used, superseded, inactive-admin and unknown tokens are
 // indistinguishable here.
 function adminConfirmFailedPage(admin, status = 400) {
   const content = `
-    <h1>This set-password link is not valid</h1>
-    <p class="lede">Admin set-password links expire after 10 minutes.
-      Request a new link and try again, or sign in with your email
+    <h1>This code is not valid</h1>
+    <p class="lede">Admin codes expire after 10 minutes.
+      Request a new code and try again, or sign in with your email
       address and password.</p>
-    <p><a class="button-primary" href="/admin/forgot-password">Request a new link</a></p>
+    <p><a class="button-primary" href="/admin/forgot-password">Request a new code</a></p>
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -11303,7 +11244,8 @@ async function handleAdminConfirm(request, env, url, admin) {
     return adminConfirmFailedPage(admin, 403);
   }
   const form = await readForm(request);
-  const rawToken = form ? String(form.get("token") ?? "").trim() : "";
+  const rawToken = form ? String(form.get("code") ?? form.get("token") ?? "").trim() : "";
+  const codeEmail = form ? normalizeEmail(form.get("email")) : "";
   const ipHash = await identifierHash(env, clientIp(request)).catch(
     () => null,
   );
@@ -11313,7 +11255,7 @@ async function handleAdminConfirm(request, env, url, admin) {
     form ? form.get("confirm_password") : "",
   );
   if (policyErrors.length) {
-    return adminConfirmPage(admin, { errors: policyErrors, token: rawToken });
+    return adminConfirmPage(admin, { errors: policyErrors, token: rawToken, email: codeEmail });
   }
 
   const fail = async (reason) => {
@@ -11326,12 +11268,12 @@ async function handleAdminConfirm(request, env, url, admin) {
     return adminConfirmFailedPage(admin);
   };
 
-  if (!rawToken || rawToken.length > 200) return fail("missing_token");
+  if (!/^\d{6}$/.test(rawToken) || !validEmail(codeEmail)) return fail("missing_code");
   if (ipHash && (await rateLimitExceeded(env, "admin_confirm_ip", ipHash))) {
     return fail("rate_limited");
   }
 
-  const email = await verifyAdminSetPasswordToken(env, rawToken);
+  const email = await verifyAdminSetPasswordToken(env, rawToken, codeEmail);
   if (!email) return fail("invalid_or_expired");
 
   let adminRow = null;
@@ -11390,7 +11332,7 @@ async function handleAdminConfirm(request, env, url, admin) {
     targetType: "admin",
     targetHash: emailHash,
     ipHash,
-    details: { method: "password", via: "set_password_link" },
+    details: { method: "password", via: "password_code" },
   });
 
   return adminRedirect("/admin", 303, {
@@ -17921,7 +17863,7 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
     return adminMethodNotAllowed(admin);
   }
   if (path === "/admin/auth/confirm") {
-    // GET only renders the set-password page; it never consumes anything.
+    // GET only renders the code-entry page; it never consumes anything.
     if (isRead) return adminConfirmPage(admin);
     if (method === "POST") return handleAdminConfirm(request, env, url, admin);
     return adminMethodNotAllowed(admin);
@@ -25772,7 +25714,7 @@ const INFO_PAGES = {
     <h2 class="section-heading">Your password</h2>
     <p>You sign in with your email address and a password you choose.
       We never store your password itself — only a salted, one-way
-      hash of it. A one-time email link is used only to set your first
+      hash of it. A one-time 6-digit code emailed to you is used only to set your first
       password or reset a forgotten one; it expires after 10 minutes
       and can be used once. Sessions are likewise stored only as
       hashes, never as usable tokens.</p>
@@ -25785,7 +25727,7 @@ const INFO_PAGES = {
       <li>To send an application to an organisation only after you
         approve that specific application, or under full automation you
         have explicitly authorised yourself.</li>
-      <li>To send you password set/reset links and service emails, and to keep the
+      <li>To send you password codes and service emails, and to keep the
         service secure.</li>
     </ul>
     <h2 class="section-heading">AI processing</h2>
@@ -25820,7 +25762,7 @@ const INFO_PAGES = {
       remember your light or dark theme choice. We do not use
       advertising or tracking cookies.</p>
     <h2 class="section-heading">Retention</h2>
-    <p>Expired set-password links and sessions are cleaned up automatically.
+    <p>Expired password codes and sessions are cleaned up automatically.
       Your account, documents, applications and consent records are kept
       while your account exists, so your history stays available to
       you.</p>
@@ -25851,7 +25793,7 @@ const INFO_PAGES = {
     <p>You must provide accurate information about yourself and keep it
       up to date. You are responsible for activity under your account,
       so keep your password and access to your email address secure —
-      anyone with your password, or with a set-password link before
+      anyone with your password, or with a password code before
       it expires, can sign in as you.</p>
     <h2 class="section-heading">Your approval before anything is sent</h2>
     <p>HONEYBADGER will never submit an application or contact an
@@ -26103,6 +26045,10 @@ async function handleRequest(request, env, ctx) {
   }
 
   // Stage 2: registration, sign-in, confirmation, logout, account.
+  if (path === "/account-access") {
+    if (!isRead) return methodNotAllowed();
+    return accountAccessPage({ auth, tab: url.searchParams.get("tab") ?? "signin", turnstileSiteKey, next: url.searchParams.get("next") });
+  }
   if (path === "/register") {
     if (isRead) {
       return registerPage({
@@ -26135,7 +26081,7 @@ async function handleRequest(request, env, ctx) {
     return methodNotAllowed();
   }
   if (path === "/auth/confirm") {
-    // GET only renders the set-password page; it never consumes the token.
+    // GET only renders the code-entry page; it never consumes the code.
     if (isRead) return confirmPage(auth);
     if (method === "POST") return handleConfirm(request, env, url, auth);
     return methodNotAllowed();

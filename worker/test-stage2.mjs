@@ -268,7 +268,7 @@ async function call(env, path, options = {}) {
 }
 
 function tokenFromEmail(email) {
-  const match = email.textContent.match(/#token=([A-Za-z0-9_-]+)/);
+  const match = email.textContent.match(/password code is:\s*(\d{6})/);
   return match ? match[1] : null;
 }
 
@@ -370,8 +370,8 @@ async function main() {
       applicant1.password_hash === hashAfterRegister,
   );
   check("register existing: set-password link emailed", sentEmails.length === 1 &&
-    sentEmails[0].textContent.includes("/auth/confirm#token=") &&
-    sentEmails[0].textContent.includes("set your HONEYBADGER password"));
+    /password code is:\s*\d{6}/.test(sentEmails[0].textContent) &&
+    sentEmails[0].textContent.includes("password code is"));
   const rawToken2 = tokenFromEmail(sentEmails[0]);
   const tokenRow1 = db.hb2_login_tokens.find(
     (t) => t.applicant_id === applicant1?.id,
@@ -379,7 +379,7 @@ async function main() {
   check(
     "register existing: token purpose set_password, hash-only",
     tokenRow1?.purpose === "set_password" &&
-      tokenRow1?.token_hash === (await sha256Hex(rawToken2)) &&
+      tokenRow1?.token_hash === (await sha256Hex(`password-code:applicant:${applicant1.id}:${rawToken2}`)) &&
       !JSON.stringify(db.hb2_login_tokens).includes(rawToken2),
   );
 
@@ -448,8 +448,8 @@ async function main() {
 
   // 7. Opening the set-password page must not consume the token.
   r = await call(env, "/auth/confirm", { headers: IP(7) });
-  check("confirm GET: 200 set-password page with disabled button",
-    r.response.status === 200 && r.text.includes('id="confirm-button"') &&
+  check("confirm GET: 200 code-entry page",
+    r.response.status === 200 && r.text.includes('name="code"') &&
       r.text.includes("Set your password"));
   check(
     "confirm GET: token still unconsumed",
@@ -460,14 +460,14 @@ async function main() {
   //    changes the password, revokes old sessions, signs in.
   r = await call(env, "/auth/confirm", {
     headers: IP(8),
-    form: { token: rawToken2, password: "short", confirm_password: "short" },
+    form: { email: "one@example.invalid", code: rawToken2, password: "short", confirm_password: "short" },
   });
   check("confirm weak password: 400, token unburned",
     r.response.status === 400 &&
       db.hb2_login_tokens.find((t) => t.id === tokenRow1.id)?.consumed_at === null);
   r = await call(env, "/auth/confirm", {
     headers: IP(8),
-    form: { token: rawToken2, password: PW2, confirm_password: PW2 },
+    form: { email: "one@example.invalid", code: rawToken2, password: PW2, confirm_password: PW2 },
   });
   const setCookie = r.response.headers.get("set-cookie") ?? "";
   check("confirm valid: 303 to /account", r.response.status === 303 && r.response.headers.get("location") === "/account");
@@ -503,17 +503,17 @@ async function main() {
   const sessionsBefore = db.hb2_applicant_sessions.length;
   r = await call(env, "/auth/confirm", {
     headers: IP(9),
-    form: { token: rawToken2, password: PW1, confirm_password: PW1 },
+    form: { email: "one@example.invalid", code: rawToken2, password: PW1, confirm_password: PW1 },
   });
   check("confirm reuse: 400 generic failure", r.response.status === 400 && r.text.includes("not valid"));
   check("confirm reuse: no new session", db.hb2_applicant_sessions.length === sessionsBefore);
 
   // 10. Expired token fails.
-  const expiredRaw = "expired-token-value-for-test";
+  const expiredRaw = "000000";
   db.hb2_login_tokens.push({
     id: crypto.randomUUID(),
     applicant_id: applicant1.id,
-    token_hash: await sha256Hex(expiredRaw),
+    token_hash: await sha256Hex(`password-code:applicant:${applicant1.id}:${expiredRaw}`),
     purpose: "set_password",
     created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
     expires_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
@@ -523,7 +523,7 @@ async function main() {
   });
   r = await call(env, "/auth/confirm", {
     headers: IP(10),
-    form: { token: expiredRaw, password: PW1, confirm_password: PW1 },
+    form: { email: "one@example.invalid", code: expiredRaw, password: PW1, confirm_password: PW1 },
   });
   check("confirm expired: 400 generic failure", r.response.status === 400);
 
@@ -680,7 +680,7 @@ async function main() {
 
   // 19. Health reports the current build stage (updated in Stage 4).
   r = await call(env, "/health", { headers: IP(51) });
-  check("health: stage 56", r.text.includes('"stage":56'));
+  check("health: stage 57", r.text.includes('"stage":57'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

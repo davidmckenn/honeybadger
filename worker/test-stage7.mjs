@@ -852,7 +852,7 @@ function formPost(fields, headers = {}) {
 // Health reports the current build stage.
 {
   const r = await callWorker("/health");
-  check("health: stage 56", r.text.includes('"stage":56'));
+  check("health: stage 57", r.text.includes('"stage":57'));
 }
 
 // A1: cap 0 -> pre-check skips batch, zero claims, zero events.
@@ -1095,11 +1095,11 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
 {
   resetState(0);
   const seed = await seedQueuedApplication();
-  const rawToken = `test-login-${crypto.randomUUID()}`;
+  const rawToken = "123456";
   db.hb2_login_tokens.push({
     id: crypto.randomUUID(),
     applicant_id: seed.applicant.id,
-    token_hash: await sha256Hex(rawToken),
+    token_hash: await sha256Hex(`password-code:applicant:${seed.applicant.id}:${rawToken}`),
     purpose: "set_password",
     expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     consumed_at: null,
@@ -1111,7 +1111,7 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
   failInsertTables = new Set(["hb2_applicant_sessions"]);
   const page = await callWorker(
     "/auth/confirm",
-    formPost({ token: rawToken, password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", }),
+    formPost({ email: seed.applicant.email_normalized, code: rawToken, password: "Synthetic-Password-53", confirm_password: "Synthetic-Password-53", }),
   );
   check(
     "confirm session failure: password set, sent to password sign-in",
