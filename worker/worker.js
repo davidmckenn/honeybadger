@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 55;
+const BUILD_STAGE = 56;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -295,6 +295,8 @@ const RATE_LIMITS = {
   admin_browser_search: 30,
   admin_browser_fetch: 60,
   admin_research_start: 20,
+  ad_click_ip: 60,
+  ad_impression_ip: 300,
 };
 
 // Plural URL slug -> singular database category value + display label.
@@ -1668,7 +1670,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v55-1";
+var SW_CACHE_VERSION = "hb2-v56-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -2429,6 +2431,33 @@ a {
   font-size: 14px;
   margin: 0;
 }
+
+/* Stage 56: sponsored banner slots. Labelled, in-flow, never popups. */
+.ad-slot {
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 0 0 16px;
+  background: var(--surface-soft, var(--canvas));
+  list-style: none;
+}
+.ad-slot-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.ad-slot a { display: block; }
+.ad-slot img.ad-banner {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.ad-slot-sponsor { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.ad-house-text { margin: 0; font-size: 15px; }
 
 .opp-row-layout {
   display: flex;
@@ -4483,10 +4512,14 @@ function opportunityRow(opportunity, returnPath = "/") {
       </li>`;
 }
 
-function opportunityList(opportunities, returnPath = "/") {
-  return `<ul class="result-list">${opportunities
-    .map((opportunity) => opportunityRow(opportunity, returnPath))
-    .join("")}</ul>`;
+function opportunityList(opportunities, returnPath = "/", betweenAdHtml = "") {
+  const rows = opportunities.map((opportunity) =>
+    opportunityRow(opportunity, returnPath));
+  if (betweenAdHtml && rows.length) {
+    const at = Math.min(3, rows.length);
+    rows.splice(at, 0, betweenAdHtml);
+  }
+  return `<ul class="result-list">${rows.join("")}</ul>`;
 }
 
 function paginationNav(basePath, params, page, hasNext) {
@@ -4564,6 +4597,9 @@ async function listOpportunities(env, options = {}) {
 
 async function homePage(env, auth, lang = "en") {
   const matchedHtml = auth ? await matchedSectionHtml(env, auth) : "";
+  const ads = await readAds(env).catch(() => emptyAdsState());
+  const homeTopAd = adSlotHtml(ads, "homepage_top");
+  const betweenAd = adSlotHtml(ads, "between_cards", { asListItem: true });
   const categoryChips = CATEGORIES.map(
     (category) =>
       `<li><a class="category-tab" href="/opportunities/${escapeHtml(category.slug)}" data-i18n="${escapeHtml(category.slug)}">${escapeHtml(categoryLabel(category, lang))}</a></li>`,
@@ -4600,12 +4636,12 @@ async function homePage(env, auth, lang = "en") {
   const sections = [];
   if (closingSoon.length) {
     sections.push(
-      `<h2 class="section-heading" data-i18n="closingSoon">${escapeHtml(t(lang, "closingSoon"))}</h2>\n    ${opportunityList(closingSoon)}`,
+      `<h2 class="section-heading" data-i18n="closingSoon">${escapeHtml(t(lang, "closingSoon"))}</h2>\n    ${opportunityList(closingSoon, "/", betweenAd)}`,
     );
   }
   if (latest.length) {
     sections.push(
-      `<h2 class="section-heading" data-i18n="latest">${escapeHtml(t(lang, "latest"))}</h2>\n    ${opportunityList(latest)}`,
+      `<h2 class="section-heading" data-i18n="latest">${escapeHtml(t(lang, "latest"))}</h2>\n    ${opportunityList(latest, "/", closingSoon.length ? "" : betweenAd)}`,
     );
   }
   const listingsSection = sections.length
@@ -4634,6 +4670,7 @@ async function homePage(env, auth, lang = "en") {
       </form>
       <ul class="category-grid">${categoryChips}</ul>
     </section>
+    ${homeTopAd}
     ${matchedHtml}
     ${listingsSection}
   `;
@@ -4746,6 +4783,9 @@ async function searchPage(env, url, auth, lang = "en") {
 
 async function categoryPage(env, url, category, auth, lang = "en") {
   const page = parsePage(url);
+  const ads = await readAds(env).catch(() => emptyAdsState());
+  const categoryTopAd = adSlotHtml(ads, "category_top");
+  const betweenAd = adSlotHtml(ads, "between_cards", { asListItem: true });
   let resultsHtml;
   try {
     const { rows, hasNext } = await listOpportunities(env, {
@@ -4758,6 +4798,7 @@ async function categoryPage(env, url, category, auth, lang = "en") {
           page > 1
             ? `/opportunities/${category.slug}?page=${page}`
             : `/opportunities/${category.slug}`,
+          betweenAd,
         ) +
         paginationNav(`/opportunities/${category.slug}`, {}, page, hasNext)
       : emptyState(
@@ -4770,6 +4811,7 @@ async function categoryPage(env, url, category, auth, lang = "en") {
   const content = `
     <h1 data-i18n="${escapeHtml(category.slug)}">${escapeHtml(categoryLabel(category, lang))}</h1>
     <p class="lede">Published ${escapeHtml(category.label.toLowerCase())} opportunities.</p>
+    ${categoryTopAd}
     ${resultsHtml}
   `;
 
@@ -7326,6 +7368,8 @@ async function opportunityDetailPage(request, env, url, id, auth) {
     }
   }
 
+  const ads = await readAds(env).catch(() => emptyAdsState());
+  const detailAd = adSlotHtml(ads, "detail_side");
   const content = `
     <div class="detail-header">
       ${opportunityLogo(opportunity, true)}
@@ -7338,6 +7382,7 @@ async function opportunityDetailPage(request, env, url, id, auth) {
     <dl class="account-list">${metaHtml}
     </dl>
     ${applyHtml}
+    ${detailAd}
     ${templateSectionsHtml(
       opportunity,
       expired ? "" : howToApply.join(""),
@@ -7636,6 +7681,12 @@ const SUCCESS_NOTICE_CODES = new Set([
   "profile_saved",
   "photo_updated",
   "photo_removed",
+  "ad_created",
+  "ad_updated",
+  "ad_paused",
+  "ad_resumed",
+  "ad_deleted",
+  "ads_placeholder_saved",
 ]);
 const SUCCESS_ADMIN_NOTICE_CODES = new Set([
   "source_created",
@@ -10394,6 +10445,12 @@ const ADMIN_NOTICE_MESSAGES = {
   photo_updated: "Profile photo updated.",
   photo_removed:
     "Uploaded photo removed. Your email photo or initial letter is used instead.",
+  ad_created: "Ad created. It shows in its slot while active and in date.",
+  ad_updated: "Ad updated.",
+  ad_paused: "Ad paused. It no longer shows.",
+  ad_resumed: "Ad resumed.",
+  ad_deleted: "Ad deleted.",
+  ads_placeholder_saved: "House placeholder setting saved.",
 };
 
 function adminNoticeBlock(code) {
@@ -10453,6 +10510,7 @@ function adminLayout({
       ${navLink("/admin/audit", "Audit log", activePath)}
       ${navLink("/admin/settings", "Settings", activePath)}
       ${navLink("/admin/agents", "Agents", activePath)}
+      ${navLink("/admin/ads", "Ads", activePath)}
       ${navLink("/admin/account", "Account", activePath)}
     </ul>
   </nav>
@@ -17311,6 +17369,521 @@ async function adminAuditPage(env, url, admin) {
 // admin session; unauthenticated requests redirect to /admin/sign-in.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Stage 56: admin-managed sponsored banner ads.
+//
+// Founder-approved monetisation: direct sponsors / affiliates / house
+// ads in labelled in-flow banner slots — never popups, never on auth
+// or admin pages. Ads live in hb2_settings key "ads" as JSON
+// ({ ads: [...], house_placeholder: boolean }), so no migration.
+// Each ad: id, sponsor, alt_text, type (house|sponsor|affiliate),
+// slot, image_url, link_url (https only), starts_at/ends_at,
+// priority, status (active|paused), impressions, clicks, timestamps.
+// Impressions count through a 1x1 beacon and clicks through
+// /ads/click/:id; both are rate-limited per IP+ad so counters stay
+// bounded. Empty slots render nothing unless the admin turns the
+// house placeholder on (off by default).
+// ---------------------------------------------------------------------------
+
+const AD_SLOTS = ["homepage_top", "between_cards", "detail_side", "category_top"];
+const AD_SLOT_LABELS = {
+  homepage_top: "Homepage top",
+  between_cards: "Between opportunity cards",
+  detail_side: "Opportunity detail page",
+  category_top: "Category page top",
+};
+const AD_TYPES = ["sponsor", "affiliate", "house"];
+const AD_TYPE_LABELS = {
+  sponsor: "Sponsor",
+  affiliate: "Affiliate",
+  house: "House (own promotion)",
+};
+const ADS_MAX = 50;
+const AD_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+
+function emptyAdsState() {
+  return { ads: [], house_placeholder: false };
+}
+
+function normalizeAd(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id ?? "");
+  if (!UUID_PATTERN.test(id)) return null;
+  if (!AD_SLOTS.includes(raw.slot) || !AD_TYPES.includes(raw.type)) return null;
+  const imageUrl = safeHttpUrl(raw.image_url);
+  const linkUrl = safeHttpUrl(raw.link_url);
+  if (!imageUrl || !imageUrl.startsWith("https://")) return null;
+  if (!linkUrl || !linkUrl.startsWith("https://")) return null;
+  const sponsor = String(raw.sponsor ?? "").trim().slice(0, 120);
+  if (!sponsor) return null;
+  const priority = Number(raw.priority);
+  const impressions = Number(raw.impressions);
+  const clicks = Number(raw.clicks);
+  return {
+    id,
+    sponsor,
+    alt_text: String(raw.alt_text ?? sponsor).trim().slice(0, 200) || sponsor,
+    type: raw.type,
+    slot: raw.slot,
+    image_url: imageUrl,
+    link_url: linkUrl,
+    starts_at: raw.starts_at ? String(raw.starts_at) : null,
+    ends_at: raw.ends_at ? String(raw.ends_at) : null,
+    priority: Number.isInteger(priority)
+      ? Math.max(0, Math.min(100, priority)) : 0,
+    status: raw.status === "paused" ? "paused" : "active",
+    impressions: Number.isInteger(impressions) && impressions > 0
+      ? impressions : 0,
+    clicks: Number.isInteger(clicks) && clicks > 0 ? clicks : 0,
+    created_at: raw.created_at ? String(raw.created_at) : null,
+    updated_at: raw.updated_at ? String(raw.updated_at) : null,
+  };
+}
+
+async function readAds(env) {
+  const rows = await sbSelect(
+    env,
+    "hb2_settings",
+    new URLSearchParams({ select: "key,value", key: "eq.ads", limit: "1" }),
+  );
+  const value = Array.isArray(rows) && rows.length ? rows[0].value : null;
+  if (!value || typeof value !== "object") return emptyAdsState();
+  const ads = (Array.isArray(value.ads) ? value.ads : [])
+    .map(normalizeAd)
+    .filter(Boolean)
+    .slice(0, ADS_MAX);
+  return { ads, house_placeholder: value.house_placeholder === true };
+}
+
+async function writeAds(env, state) {
+  await upsertAgentSetting(
+    env, "ads",
+    { ads: state.ads, house_placeholder: state.house_placeholder === true },
+    "Stage 56 sponsored banner ads (admin-managed).",
+  );
+}
+
+function adIsLive(ad, now = new Date()) {
+  if (ad.status !== "active") return false;
+  if (ad.starts_at && new Date(ad.starts_at) > now) return false;
+  if (ad.ends_at && new Date(ad.ends_at) < now) return false;
+  return true;
+}
+
+function pickAd(state, slot) {
+  const now = new Date();
+  return state.ads
+    .filter((ad) => ad.slot === slot && adIsLive(ad, now))
+    .sort((a, b) =>
+      b.priority - a.priority ||
+      String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")))[0]
+    ?? null;
+}
+
+// Labelled banner for one slot, or "" when empty (house placeholder
+// only when the admin enabled it). rel="sponsored noopener" per
+// search-engine guidance for paid links; lazy-loaded image with alt.
+function adSlotHtml(state, slot, options = {}) {
+  const ad = pickAd(state, slot);
+  const wrap = (inner) => options.asListItem
+    ? `<li class="ad-slot" data-ad-slot="${escapeHtml(slot)}">${inner}</li>`
+    : `<aside class="ad-slot" data-ad-slot="${escapeHtml(slot)}" aria-label="Sponsored">${inner}</aside>`;
+  if (!ad) {
+    if (!state.house_placeholder) return "";
+    return wrap(`
+      <p class="ad-slot-label">Sponsored</p>
+      <p class="ad-house-text">Your business here — advertise on
+        HONEYBADGER and reach opportunity seekers in Sierra Leone.</p>`);
+  }
+  return wrap(`
+    <p class="ad-slot-label">Sponsored</p>
+    <a href="/ads/click/${escapeHtml(ad.id)}" target="_blank"
+      rel="sponsored noopener noreferrer">
+      <img class="ad-banner" src="${escapeHtml(ad.image_url)}"
+        alt="${escapeHtml(ad.alt_text)}" loading="lazy">
+    </a>
+    <img src="/ads/impression/${escapeHtml(ad.id)}" alt="" width="1"
+      height="1" loading="lazy" aria-hidden="true">
+    <p class="ad-slot-sponsor">${escapeHtml(ad.sponsor)}</p>`);
+}
+
+// Bounded counter bump: rate-limited per IP+ad; over-limit hits are
+// not counted. Read-modify-write of the settings JSON (small, admin
+// scale); a lost race only undercounts, never corrupts.
+async function bumpAdCounter(request, env, adId, field, scope) {
+  const state = await readAds(env).catch(() => null);
+  if (!state) return null;
+  const ad = state.ads.find((row) => row.id === adId);
+  if (!ad || !adIsLive(ad)) return null;
+  try {
+    const keyHash = await identifierHash(
+      env, `${scope}:${adId}:${clientIp(request)}`);
+    if (await rateLimitExceeded(env, scope, keyHash)) return ad;
+  } catch {
+    return ad;
+  }
+  ad[field] += 1;
+  ad.updated_at = nowIso();
+  await writeAds(env, state).catch(() => {});
+  return ad;
+}
+
+async function handleAdClick(request, env, adId) {
+  const ad = await bumpAdCounter(request, env, adId, "clicks", "ad_click_ip");
+  if (!ad) return redirectResponse("/", 302);
+  return redirectResponse(ad.link_url, 302);
+}
+
+const AD_BEACON_GIF = Uint8Array.from(
+  atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),
+  (ch) => ch.charCodeAt(0),
+);
+
+async function handleAdImpression(request, env, adId) {
+  await bumpAdCounter(request, env, adId, "impressions", "ad_impression_ip");
+  return new Response(AD_BEACON_GIF, {
+    status: 200,
+    headers: securityHeaders({
+      "Content-Type": "image/gif",
+      "Cache-Control": "no-store",
+    }),
+  });
+}
+
+async function validateAdImage(file) {
+  if (!file || typeof file === "string" || !file.size) return null;
+  if (file.size > AD_IMAGE_MAX_BYTES) {
+    return { error: "Ad image must be 2 MB or smaller." };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = logoImageType(bytes);
+  if (!type) return { error: "Ad image must be a PNG, JPEG or WebP image." };
+  const declared = String(file.type ?? "").toLowerCase();
+  if (declared && declared !== "application/octet-stream" &&
+      declared !== type.mime) {
+    return { error: "Ad image must be a PNG, JPEG or WebP image." };
+  }
+  return { bytes, ext: type.ext, mime: type.mime };
+}
+
+async function deleteAdObject(env, imageUrl) {
+  const marker = `/storage/v1/object/public/${LOGO_BUCKET}/`;
+  const text = String(imageUrl ?? "");
+  const index = text.indexOf(marker);
+  if (index === -1) return;
+  const storagePath = decodeURIComponent(text.slice(index + marker.length));
+  if (!storagePath.startsWith("ads/")) return;
+  await storageDelete(env, storagePath, { bucket: LOGO_BUCKET });
+}
+
+function adDateValue(value, endOfDay) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return undefined;
+  const date = new Date(`${text}T${endOfDay ? "23:59:59" : "00:00:00"}Z`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function adFormFields(admin, ad = null) {
+  const slotOptions = AD_SLOTS.map((slot) =>
+    `<option value="${slot}"${ad && ad.slot === slot ? " selected" : ""}>${escapeHtml(AD_SLOT_LABELS[slot])}</option>`).join("");
+  const typeOptions = AD_TYPES.map((type) =>
+    `<option value="${type}"${ad && ad.type === type ? " selected" : ""}>${escapeHtml(AD_TYPE_LABELS[type])}</option>`).join("");
+  const dateValue = (iso) => iso ? escapeHtml(String(iso).slice(0, 10)) : "";
+  return `
+    ${adminCsrfField(admin)}
+    <input type="hidden" name="action" value="${ad ? "update" : "create"}">
+    ${ad ? `<input type="hidden" name="ad_id" value="${escapeHtml(ad.id)}">` : ""}
+    <div class="form-field">
+      <label class="form-label">Sponsor name</label>
+      <input class="form-input" name="sponsor" type="text" maxlength="120"
+        required value="${escapeHtml(ad?.sponsor ?? "")}"
+        placeholder="e.g. Orange Sierra Leone">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Image alt text</label>
+      <input class="form-input" name="alt_text" type="text" maxlength="200"
+        value="${escapeHtml(ad?.alt_text ?? "")}"
+        placeholder="Describes the banner for screen readers">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Type</label>
+      <select class="form-input" name="type">${typeOptions}</select>
+    </div>
+    <div class="form-field">
+      <label class="form-label">Slot</label>
+      <select class="form-input" name="slot">${slotOptions}</select>
+    </div>
+    <div class="form-field">
+      <label class="form-label">Banner image (PNG, JPEG or WebP, up to 2 MB)</label>
+      <input class="form-input" name="image" type="file"
+        accept="image/png,image/jpeg,image/webp">
+      <p class="form-hint">${ad
+        ? "Leave empty to keep the current image, or paste an image URL below."
+        : "Upload a banner, or paste an image URL below."}</p>
+    </div>
+    <div class="form-field">
+      <label class="form-label">Image URL (https, if not uploading)</label>
+      <input class="form-input" name="image_url" type="url" maxlength="2048"
+        value="${escapeHtml(ad && !ad.image_url.includes("/storage/v1/object/public/") ? ad.image_url : "")}"
+        placeholder="https://example.com/banner.png">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Link URL (https, where clicks go)</label>
+      <input class="form-input" name="link_url" type="url" maxlength="2048"
+        required value="${escapeHtml(ad?.link_url ?? "")}"
+        placeholder="https://sponsor.example.com/offer">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Start date (optional)</label>
+      <input class="form-input" name="starts_on" type="date"
+        value="${dateValue(ad?.starts_at)}">
+    </div>
+    <div class="form-field">
+      <label class="form-label">End date (optional)</label>
+      <input class="form-input" name="ends_on" type="date"
+        value="${dateValue(ad?.ends_at)}">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Priority (0–100, higher shows first)</label>
+      <input class="form-input" name="priority" type="number" min="0"
+        max="100" step="1" value="${escapeHtml(String(ad?.priority ?? 0))}">
+    </div>`;
+}
+
+async function adminAdsPage(env, url, admin, options = {}) {
+  const { errors = [], notice = null } = options;
+  let state;
+  try {
+    state = await readAds(env);
+  } catch (error) {
+    console.error("admin ads failed", error && error.status);
+    return adminServerErrorPage(admin);
+  }
+  const now = new Date();
+  const rows = state.ads.map((ad) => {
+    const live = adIsLive(ad, now);
+    const statusLabel = ad.status === "paused"
+      ? "Paused"
+      : live ? "Live" : "Not in date range";
+    const ctr = ad.impressions
+      ? `${((ad.clicks / ad.impressions) * 100).toFixed(1)}%` : "—";
+    return `
+    <section class="ad-admin-card">
+      <h3>${escapeHtml(ad.sponsor)}</h3>
+      <p class="form-hint">${escapeHtml(AD_TYPE_LABELS[ad.type])} ·
+        ${escapeHtml(AD_SLOT_LABELS[ad.slot])} · ${escapeHtml(statusLabel)} ·
+        priority ${ad.priority}</p>
+      <p class="form-hint">Impressions ${ad.impressions} · Clicks ${ad.clicks} · CTR ${ctr}</p>
+      <img class="ad-banner" src="${escapeHtml(ad.image_url)}"
+        alt="${escapeHtml(ad.alt_text)}" loading="lazy"
+        style="max-width:320px;height:auto">
+      <details>
+        <summary>Edit ad</summary>
+        <form method="post" action="/admin/ads"
+          enctype="multipart/form-data" data-single-submit>
+          ${adFormFields(admin, ad)}
+          <div class="form-actions">
+            <button class="button-primary" type="submit">Save changes</button>
+          </div>
+        </form>
+      </details>
+      <form method="post" action="/admin/ads" data-single-submit>
+        ${adminCsrfField(admin)}
+        <input type="hidden" name="ad_id" value="${escapeHtml(ad.id)}">
+        <div class="form-actions">
+          <button class="button-secondary" type="submit" name="action"
+            value="${ad.status === "paused" ? "resume" : "pause"}">
+            ${ad.status === "paused" ? "Resume ad" : "Pause ad"}</button>
+          <button class="button-secondary" type="submit" name="action"
+            value="delete">Delete ad</button>
+        </div>
+      </form>
+    </section>`;
+  }).join("");
+  const content = `
+    <h1>Ads</h1>
+    <p class="lede">Sponsored banners you control: sell space to
+      sponsors, add affiliate banners, or promote your own offers.
+      Banners are labelled Sponsored, sit inside the page (never
+      popups), and never show on sign-in or admin pages.</p>
+    ${adminNoticeBlock(notice ?? url.searchParams.get("notice"))}
+    ${formErrorBlock(errors)}
+    <h2 class="section-heading">Create ad</h2>
+    <form method="post" action="/admin/ads"
+      enctype="multipart/form-data" data-single-submit>
+      ${adFormFields(admin)}
+      <div class="form-actions">
+        <button class="button-primary" type="submit">Create ad</button>
+      </div>
+    </form>
+    <h2 class="section-heading">House placeholder</h2>
+    <form method="post" action="/admin/ads" data-single-submit>
+      ${adminCsrfField(admin)}
+      <input type="hidden" name="action" value="placeholder">
+      <label class="form-check">
+        <input type="checkbox" name="house_placeholder" value="yes"${
+          state.house_placeholder ? " checked" : ""}>
+        <span>Show “Your business here” in empty slots (off by
+          default; empty slots normally show nothing)</span>
+      </label>
+      <div class="form-actions">
+        <button class="button-secondary" type="submit">Save setting</button>
+      </div>
+    </form>
+    <h2 class="section-heading">Your ads (${state.ads.length})</h2>
+    ${rows || emptyState("No ads yet. Create your first sponsored banner above.")}
+  `;
+  return adminHtmlResponse(
+    adminLayout({ title: "Ads", activePath: "/admin/ads", content, admin }),
+    errors.length ? 400 : 200,
+  );
+}
+
+async function handleAdminAds(request, env, url, admin) {
+  if (!originAllowed(request, url)) return adminServerErrorPage(admin);
+  const form = await readForm(request);
+  if (!adminCsrfOk(form, admin)) return adminServerErrorPage(admin);
+  const action = String(form.get("action") ?? "");
+  let state;
+  try {
+    state = await readAds(env);
+  } catch (error) {
+    console.error("admin ads save failed", error && error.status);
+    return adminServerErrorPage(admin);
+  }
+  const fail = (errors) => adminAdsPage(env, url, admin, { errors });
+
+  if (action === "placeholder") {
+    state.house_placeholder = form.get("house_placeholder") === "yes";
+    await writeAds(env, state);
+    await auditAdmin(env, request, admin, "ads_placeholder_updated",
+      "ads", null, { enabled: state.house_placeholder });
+    return adminRedirect("/admin/ads?notice=ads_placeholder_saved");
+  }
+
+  if (["pause", "resume", "delete"].includes(action)) {
+    const adId = String(form.get("ad_id") ?? "");
+    const ad = state.ads.find((row) => row.id === adId);
+    if (!ad) return fail(["That ad no longer exists."]);
+    if (action === "delete") {
+      state.ads = state.ads.filter((row) => row.id !== adId);
+      await writeAds(env, state);
+      await deleteAdObject(env, ad.image_url).catch(() => {});
+    } else {
+      ad.status = action === "pause" ? "paused" : "active";
+      ad.updated_at = nowIso();
+      await writeAds(env, state);
+    }
+    await auditAdmin(env, request, admin,
+      action === "delete" ? "ad_deleted"
+        : action === "pause" ? "ad_paused" : "ad_resumed",
+      "ad", adId, { slot: ad.slot, type: ad.type });
+    return adminRedirect(
+      `/admin/ads?notice=ad_${action === "delete" ? "deleted"
+        : action === "pause" ? "paused" : "resumed"}`);
+  }
+
+  if (action !== "create" && action !== "update") {
+    return fail(["Unknown ads action."]);
+  }
+  const existing = action === "update"
+    ? state.ads.find((row) => row.id === String(form.get("ad_id") ?? ""))
+    : null;
+  if (action === "update" && !existing) {
+    return fail(["That ad no longer exists."]);
+  }
+  if (action === "create" && state.ads.length >= ADS_MAX) {
+    return fail([`At most ${ADS_MAX} ads. Delete an old ad first.`]);
+  }
+
+  const errors = [];
+  const sponsor = String(form.get("sponsor") ?? "").trim().slice(0, 120);
+  if (!sponsor) errors.push("Sponsor name is required.");
+  const altText = String(form.get("alt_text") ?? "").trim().slice(0, 200) ||
+    sponsor;
+  const type = String(form.get("type") ?? "");
+  if (!AD_TYPES.includes(type)) errors.push("Choose an ad type.");
+  const slot = String(form.get("slot") ?? "");
+  if (!AD_SLOTS.includes(slot)) errors.push("Choose an ad slot.");
+  const linkUrl = safeHttpUrl(String(form.get("link_url") ?? "").trim());
+  if (!linkUrl || !linkUrl.startsWith("https://")) {
+    errors.push("Link URL must be an https URL.");
+  }
+  const startsAt = adDateValue(form.get("starts_on"), false);
+  const endsAt = adDateValue(form.get("ends_on"), true);
+  if (startsAt === undefined) errors.push("Start date is not valid.");
+  if (endsAt === undefined) errors.push("End date is not valid.");
+  if (startsAt && endsAt && endsAt < startsAt) {
+    errors.push("End date must be on or after the start date.");
+  }
+  const priorityRaw = Number(form.get("priority") ?? 0);
+  const priority = Number.isInteger(priorityRaw)
+    ? Math.max(0, Math.min(100, priorityRaw)) : 0;
+
+  const validated = await validateAdImage(form.get("image"));
+  if (validated?.error) errors.push(validated.error);
+  const imageUrlInput = String(form.get("image_url") ?? "").trim();
+  let imageUrl = existing?.image_url ?? null;
+  if (!validated && imageUrlInput) {
+    const parsed = safeHttpUrl(imageUrlInput);
+    if (!parsed || !parsed.startsWith("https://")) {
+      errors.push("Image URL must be an https URL.");
+    } else {
+      imageUrl = parsed;
+    }
+  }
+  if (!validated && !imageUrl) {
+    errors.push("Upload a banner image or paste an https image URL.");
+  }
+  if (errors.length) return fail(errors);
+
+  const adId = existing?.id ?? crypto.randomUUID();
+  if (validated) {
+    const storagePath = `ads/${adId}.${validated.ext}`;
+    try {
+      await storageUpload(env, storagePath, validated.bytes, validated.mime, {
+        bucket: LOGO_BUCKET,
+        upsert: true,
+      });
+    } catch (error) {
+      console.error("ad image upload failed", error && error.status);
+      return fail(["Banner image upload failed. Please try again."]);
+    }
+    imageUrl = publicObjectUrl(env, storagePath);
+  }
+
+  const now = nowIso();
+  const ad = {
+    id: adId,
+    sponsor,
+    alt_text: altText,
+    type,
+    slot,
+    image_url: imageUrl,
+    link_url: linkUrl,
+    starts_at: startsAt ?? null,
+    ends_at: endsAt ?? null,
+    priority,
+    status: existing?.status ?? "active",
+    impressions: existing?.impressions ?? 0,
+    clicks: existing?.clicks ?? 0,
+    created_at: existing?.created_at ?? now,
+    updated_at: now,
+  };
+  if (existing) {
+    state.ads = state.ads.map((row) => row.id === adId ? ad : row);
+  } else {
+    state.ads.push(ad);
+  }
+  await writeAds(env, state);
+  await auditAdmin(env, request, admin,
+    existing ? "ad_updated" : "ad_created", "ad", adId,
+    { slot, type, uploaded: Boolean(validated) });
+  return adminRedirect(
+    `/admin/ads?notice=${existing ? "ad_updated" : "ad_created"}`);
+}
+
 async function handleAdminRequest(request, env, url, ctx) {
   const admin = await loadAdminAuth(request, env, ctx);
   const response = await handleAdminRequestInner(request, env, url, ctx, admin);
@@ -17550,6 +18123,11 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
     }
     return adminMethodNotAllowed(admin);
   }
+  if (path === "/admin/ads") {
+    if (isRead) return adminAdsPage(env, url, admin);
+    if (method === "POST") return handleAdminAds(request, env, url, admin);
+    return adminMethodNotAllowed(admin);
+  }
   if (path === "/admin/settings") {
     if (isRead) return adminSettingsPage(env, url, admin);
     if (method === "POST") {
@@ -17621,6 +18199,7 @@ async function adminAccountPage(env, url, admin, options = {}) {
         settingsRow({ href: "/admin/exceptions", icon: "shield", tone: "coral", label: "Exception queue", status: "Autonomous posting review" }),
         settingsRow({ href: "/admin/scraper", icon: "search", tone: "teal", label: "Scraper agent", status: "Scrape + post now" }),
         settingsRow({ href: "/admin/posted", icon: "list", tone: "amber", label: "Inspect posted", status: "Delete non-authentic" }),
+        settingsRow({ href: "/admin/ads", icon: "gauge", tone: "coral", label: "Ads", status: "Sponsored banners" }),
         settingsRow({ href: "/admin/account/manage#appearance", icon: "palette", tone: "rose", label: "Appearance", status: "System", statusAttrs: " data-theme-status" }),
       ])}
       <ul class="settings-group">
@@ -25411,6 +25990,21 @@ async function handleRequest(request, env, ctx) {
   // INBOUND_EMAIL_SECRET is unset.
   if (path === "/webhooks/email-inbound") {
     return handleInboundEmail(request, env);
+  }
+
+  // Stage 56: ad click/impression counters. Public, rate-limited,
+  // no session. Click redirects only to the stored https link.
+  const adClickMatch = path.match(/^\/ads\/click\/([^/]+)$/);
+  if (adClickMatch) {
+    if (!isRead) return methodNotAllowed();
+    if (!UUID_PATTERN.test(adClickMatch[1])) return notFoundPage(null);
+    return handleAdClick(request, env, adClickMatch[1]);
+  }
+  const adImpressionMatch = path.match(/^\/ads\/impression\/([^/]+)$/);
+  if (adImpressionMatch) {
+    if (!isRead) return methodNotAllowed();
+    if (!UUID_PATTERN.test(adImpressionMatch[1])) return notFoundPage(null);
+    return handleAdImpression(request, env, adImpressionMatch[1]);
   }
 
   // Stage 5: admin. Dispatched before applicant auth resolution so the

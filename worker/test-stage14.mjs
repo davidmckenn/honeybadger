@@ -690,7 +690,7 @@ const toneOf = (html) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 55", r.text.includes('"stage":55'));
+check("health: stage 56", r.text.includes('"stage":56'));
 
 // Email initial wins over name initial; email never displayed.
 const abu = seedApplicant({

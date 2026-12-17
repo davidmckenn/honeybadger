@@ -717,7 +717,7 @@ const capValue = () =>
 import { readFileSync } from "node:fs";
 reset();
 let r = await call("/health");
-check("health: stage 55", r.text.includes('"stage":55'));
+check("health: stage 56", r.text.includes('"stage":56'));
 const src54 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("registry: greenhouse/lever/ashby + listingIdentity + notices",
   ["greenhouse", "lever", "ashby", "listingIdentity",

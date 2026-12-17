@@ -4401,3 +4401,43 @@ reset a forgotten one; it never signs anyone in by itself.
 - Gates unchanged: send cap 0, applicant-approval sending gate
   untouched, agents still have no publish/send tool. No upload,
   deploy, migration or push in this stage.
+
+## Stage 56: admin ads system (2026-12-17)
+
+- Founder-approved monetisation: admin-managed sponsored banner
+  slots (direct sponsors, affiliates, house ads) — labelled
+  "Sponsored", in-flow only, never popups, never on auth/admin
+  pages. Admin `/admin/ads` (nav + account hub): create / edit /
+  pause / resume / delete, sponsor name, alt text, type
+  (sponsor|affiliate|house), slot (homepage_top, between_cards,
+  detail_side, category_top), PNG/JPEG/WebP upload ≤2 MiB to the
+  public bucket under `ads/` (magic-byte validated) or https image
+  URL, https link URL, optional start/end dates, priority 0–100.
+  Max 50 ads. All actions Origin + CSRF, audited
+  (ad_created/updated/paused/resumed/deleted,
+  ads_placeholder_updated; slot/type only).
+- Storage: `hb2_settings` key `ads` JSON
+  ({ads:[...], house_placeholder}) — no migration. Empty slots
+  render nothing; optional house placeholder ("Your business
+  here") off by default, admin toggle.
+- Rendering: homepage top + between cards (after 3rd card),
+  category top + between cards, detail page slot. Highest
+  priority live (active + in date) ad per slot. Lazy-loaded image
+  with alt text, `rel="sponsored noopener noreferrer"`, CSP
+  `img-src https:` already allows sponsor CDNs.
+- Counters: impression 1×1 beacon `/ads/impression/:id` and click
+  redirect `/ads/click/:id` (302 to stored https link only),
+  rate-limited per IP+ad (ad_impression_ip 300/hr, ad_click_ip
+  60/hr; over-limit hits uncounted). Stats per ad in admin:
+  impressions, clicks, CTR. Paused/expired ads neither render nor
+  count; click on a dead ad redirects home.
+- BUILD_STAGE 56, SW cache hb2-v56-1. Tests: new
+  `test-stage56.mjs` (23 checks: CRUD, upload to bucket,
+  validation, render slots, beacon/click counters, expiry,
+  pause/resume, placeholder, delete + object cleanup, stats,
+  no ads on sign-in, gates). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 55→56 in suites 2–55. Suites 2–56:
+  2,409 checks.
+- Gates unchanged: send cap 0, applicant-approval sending gate
+  untouched, agents still have no publish/send tool. No upload,
+  deploy, migration or push in this stage.

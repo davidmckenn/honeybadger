@@ -677,7 +677,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 55", r.text.includes('"stage":55'));
+check("health: stage 56", r.text.includes('"stage":56'));
 
 r = await call("/");
 check("home: restored headline first, then lede, search, tabs",
@@ -743,11 +743,11 @@ check("source: no opening/theme-toggle identifiers outside comments",
   !workerSource.includes('class="theme-toggle"') &&
   !workerSource.includes("openingCanvas") &&
   !workerSource.includes("--opening-") &&
-  workerSource.includes("const BUILD_STAGE = 55;"));
+  workerSource.includes("const BUILD_STAGE = 56;"));
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot, no sprites",
-  sw.includes('SW_CACHE_VERSION = "hb2-v55-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v56-1"') &&
   sw.includes('"/assets/mascot.png"') &&
   !sw.includes("mascot-sprite") && !sw.includes("mascot-states"));
 

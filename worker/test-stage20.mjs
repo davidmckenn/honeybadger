@@ -705,7 +705,7 @@ const A = new URL("./assets/", import.meta.url).pathname;
 
 reset();
 let r = await call("/health");
-check("health: stage 55", r.text.includes('"stage":55'));
+check("health: stage 56", r.text.includes('"stage":56'));
 
 // Stage 21: center circle removed; close-up sprite no longer shipped
 // (asset file kept in repo, unreferenced).
@@ -760,7 +760,7 @@ check("home: empty state still renders under hero",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36, closeup sprite not precached",
-  sw.includes('SW_CACHE_VERSION = "hb2-v55-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v56-1"') &&
   !sw.includes("mascot-closeup-sprite"));
 const uploadList = existsSync(new URL("./preview-upload.py", import.meta.url))
   ? readFileSync(new URL("./preview-upload.py", import.meta.url), "utf8")
