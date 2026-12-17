@@ -737,7 +737,7 @@ const PW57 = "Synthetic-Password-57";
 const codeFrom = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 62", r.text.includes('"stage":62'));
+check("health: stage 63", r.text.includes('"stage":63'));
 for (const [tab,label] of [["signin","Applicant account"],["create","Create applicant account"],["admin","Admin account"],["forgot","Forgot password"]]) {
   r = await call(`/account-access?tab=${tab}`);
   check(`account-access tab ${tab}: tabs + plain door label`,
@@ -746,9 +746,9 @@ for (const [tab,label] of [["signin","Applicant account"],["create","Create appl
     !r.text.includes("#token="));
 }
 r = await call("/account-access?tab=admin");
-check("admin tab: sign-in + create admin password code forms",
-  r.text.includes('action="/admin/sign-in"') && r.text.includes("Create admin password") &&
-  r.text.includes('name="code"') && r.text.includes("Send code"));
+check("admin tab: sign-in + direct create, no code (Stage 63)",
+  r.text.includes('action="/admin/sign-in"') && r.text.includes("Create admin account") &&
+  r.text.includes('action="/admin/create-account"') && !r.text.includes('name="code"'));
 r = await call("/account-access?tab=forgot");
 check("forgot tab: code request + code entry, no link",
   r.text.includes('action="/forgot-password"') && r.text.includes('name="code"') && !r.text.includes("set-password link"));
@@ -774,7 +774,7 @@ const seed57 = await seedAdmin();
 db.hb2_admin_sessions = [];
 r = await call("/admin/forgot-password", { form:{email:ADMIN_EMAIL} });
 const adminCode57 = codeFrom(brevoCalls.at(-1));
-check("admin: 6-digit code emailed, no link", r.response.status===200 && /^\d{6}$/.test(adminCode57??"") && !brevoCalls.at(-1).textContent.includes("#token=") && r.text.includes("Create admin password"));
+check("admin: 6-digit code emailed, no link", r.response.status===200 && /^\d{6}$/.test(adminCode57??"") && !brevoCalls.at(-1).textContent.includes("#token=") && r.text.includes("New admin password"));
 r = await call("/admin/auth/confirm", { form:{email:ADMIN_EMAIL,code:adminCode57,password:PW57,confirm_password:PW57} });
 check("admin: code creates password + 30-day admin session", r.response.status===303 && r.response.headers.get("location")==="/admin" && (r.response.headers.get("set-cookie")??"").includes("Max-Age=2592000"));
 r = await call("/admin/sign-in", { form:{email:ADMIN_EMAIL,password:PW57} });

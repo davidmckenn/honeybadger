@@ -691,7 +691,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 62", r.text.includes('"stage":62'));
+check("health: stage 63", r.text.includes('"stage":63'));
 
 const css = (await call("/assets/app.css")).text;
 check("css: no music state, headphones overlay or music keyframes",
@@ -746,7 +746,7 @@ check("saved: empty state carries no music context",
   !r.text.includes('data-mascot-context="music"'));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v62-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v63-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

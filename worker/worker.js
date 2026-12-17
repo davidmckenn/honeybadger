@@ -11,8 +11,8 @@
  * pre-paint theme handling, sidebar/drawer layout, home page, search and
  * category shell pages, account-area shell pages, logo fallback, /health.
  * Stage 2 scope: native registration with explicit consent capture,
- * sign-in (Stage 53: email + password; 6-digit email codes only to
- * set a first password or reset a forgotten one), hashed sessions, logout with
+ * sign-in (email + password; Stage 63: creating an account needs
+ * no code, 6-digit email codes only reset a forgotten password), hashed sessions, logout with
  * CSRF protection, rate limits, audit rows with hashed identifiers, and
  * password-code email through Brevo. The Worker is the only Supabase client; the
  * server-side secret never reaches the browser.
@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 62;
+const BUILD_STAGE = 63;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -286,6 +286,8 @@ const RATE_LIMITS = {
   admin_login_email: 5,
   admin_login_ip: 10,
   admin_confirm_ip: 10,
+  admin_create_email: 5,
+  admin_create_ip: 10,
   password_reset_email: 5,
   password_reset_ip: 20,
   admin_password_reset_email: 5,
@@ -1708,7 +1710,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v62-1";
+var SW_CACHE_VERSION = "hb2-v63-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -4967,8 +4969,9 @@ function timingSafeEqual(left, right) {
 // ---------------------------------------------------------------------------
 // Stage 53: password login (founder decision 2026-12-16: passwordless
 // sign-in was stressful and is removed). Email + password for applicant
-// and admin; a one-time 6-digit email code exists ONLY to set a first password
-// (existing accounts) or reset a forgotten one. PBKDF2-HMAC-SHA-256 via
+// and admin; Stage 63: account creation is email + password with no
+// code, a one-time 6-digit email code exists ONLY to reset a
+// forgotten password. PBKDF2-HMAC-SHA-256 via
 // WebCrypto, per-account random salt, constant-time comparison. The
 // stored password_hash is self-describing
 // ("pbkdf2-sha256$<iterations>$<hex>") so the work factor can rise
@@ -5980,7 +5983,7 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, e
       <div class="form-actions">
         <button class="button-primary" type="submit">Sign in</button>
       </div>
-      <p class="form-note">Forgot your password, or never set one?
+      <p class="form-note">Forgot your password?
         <a href="/forgot-password${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}">Forgot password? Get a 6-digit code</a>.</p>
       <p class="form-note">New to HONEYBADGER?
         <a href="${escapeHtml(registerHref)}">Create an account</a>.</p>
@@ -6032,8 +6035,8 @@ function accountAccessPage({ auth, tab = "signin", turnstileSiteKey = null, next
     <div class="form-field"><label class="form-label" for="aa-admin-email">Admin email address</label><input class="form-input" id="aa-admin-email" name="email" type="email" autocomplete="email" required></div>
     ${passwordField({id:"aa-admin-password",label:"Admin password",autocomplete:"current-password"})}
     <div class="form-actions"><button class="button-primary" type="submit">Admin sign in</button></div></form>
-    <h3>Create admin password</h3><p>First time or forgot it? Get a 6-digit code, then type it here.</p>
-    ${codeEntryForm("/admin/auth/confirm", "admin", "", { turnstileSiteKey })}`;
+    <h3>Create admin account</h3><p>First time? Admin email and password only — no code.</p>
+    ${adminCreateAccountForm({ turnstileSiteKey, idPrefix: "aa-admin-create" })}`;
   else body = `<h2>Forgot password</h2><p class="lede">Get a 6-digit code by email, type it here with your new password. No link to click.</p>
     ${codeEntryForm("/auth/confirm", "applicant", "", { next, turnstileSiteKey })}`;
   const content = `<h1>Your account</h1><p class="lede">One account page. Applicant account and Admin account are separate doors — choose yours.</p><p>${nav}</p>${body}`;
@@ -6088,6 +6091,22 @@ function checkEmailPage(auth, email = "", next = null) {
   );
 }
 
+// Stage 63: creating the admin account is simple — admin email,
+// create password, repeat password. No code. The allowlisted admin
+// row must exist and have no password yet (see
+// handleAdminCreateAccount). Codes remain only on the secondary
+// forgot-password reset pages.
+function adminCreateAccountForm({ email = "", turnstileSiteKey = null, idPrefix = "admin-create" } = {}) {
+  return `<form method="post" action="/admin/create-account" data-single-submit>
+      <div class="form-field"><label class="form-label" for="${idPrefix}-email">Admin email address</label>
+      <input class="form-input" id="${idPrefix}-email" name="email" type="email" autocomplete="email" maxlength="254" required value="${escapeHtml(email)}"></div>
+      ${passwordField({ id: `${idPrefix}-password`, label: "Create admin password", autocomplete: "new-password", hint: `At least ${PASSWORD_MIN_LENGTH} characters. Use a unique password.` })}
+      ${passwordField({ id: `${idPrefix}-confirm-password`, label: "Type the password again", autocomplete: "new-password" })}
+      ${turnstileWidget(turnstileSiteKey)}
+      <div class="form-actions"><button class="button-primary" type="submit">Create admin account and sign in</button></div>
+    </form>`;
+}
+
 function codeEntryForm(action, door, email = "", { next = null, resend = false, turnstileSiteKey = null } = {}) {
   const admin = door === "admin";
   const sendAction = admin ? "/admin/forgot-password" : "/forgot-password";
@@ -6103,9 +6122,9 @@ function codeEntryForm(action, door, email = "", { next = null, resend = false, 
           data-send-code-button${resend ? ' data-resend-countdown="60"' : ""}>${resend ? "Resend code" : "Send code"}</button>
       </div></div>
       ${turnstileWidget(turnstileSiteKey)}
-      ${passwordField({ id: `${door}-new-password`, label: admin ? "Create admin password" : "New password", autocomplete: "new-password", hint: `At least ${PASSWORD_MIN_LENGTH} characters.` })}
+      ${passwordField({ id: `${door}-new-password`, label: admin ? "New admin password" : "New password", autocomplete: "new-password", hint: `At least ${PASSWORD_MIN_LENGTH} characters.` })}
       ${passwordField({ id: `${door}-confirm-password`, label: "Type the password again", autocomplete: "new-password" })}
-      <div class="form-actions"><button class="button-primary" type="submit">${admin ? "Create admin password and sign in" : "Set password and sign in"}</button></div>
+      <div class="form-actions"><button class="button-primary" type="submit">${admin ? "Set new admin password and sign in" : "Set password and sign in"}</button></div>
     </form>`;
 }
 function confirmPage(auth, { errors = [], token = "", next = null, email = "" } = {}) {
@@ -6934,8 +6953,8 @@ async function handleSignInRequest(request, env, url, auth) {
       auth,
       errors: [
         "That email address and password do not match an account. " +
-          "Check them and try again, or use the 6-digit code " +
-          "below if you have not set a password yet.",
+          "Check them and try again. New here? Create an " +
+          "account with email and password.",
       ],
       turnstileSiteKey,
       next,
@@ -11010,10 +11029,6 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
         <a href="/admin/account">HONEYBADGER Admin Account</a> — bookmark
         <strong>/admin/account</strong> to create the admin account or sign in.</p>
     </form>
-    <h2>Need a 6-digit code?</h2>
-    <p class="lede">First time or forgot the admin password? Click the
-      button and the system sends a code to the admin email.</p>
-    ${codeEntryForm("/admin/auth/confirm", "admin", email, { turnstileSiteKey })}
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -11033,9 +11048,10 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
 // Stage 58: recognisable permanent admin account link. /admin/account
 // serves this page while signed out (the signed-in admin account hub
 // keeps the same path once authenticated); /admin/create-account is
-// an alias landing on the create tab. Create uses the Stage 57
-// 6-digit code flow — no email links anywhere.
-function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null }) {
+// an alias landing on the create tab. Stage 63: create is admin
+// email + password + repeat only, no code; codes are only for the
+// secondary forgot-password reset.
+function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null, errors = [], email = "" }) {
   const active = tab === "create" ? "create" : "signin";
   const already = admin
     ? `<div class="notice"><p>You are already signed in as admin.
@@ -11067,15 +11083,17 @@ function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null
       <div class="form-actions">
         <button class="button-primary" type="submit">Admin sign in</button>
       </div>
-      <p class="form-note">No admin password yet, or forgot it?
-        <a href="/admin/create-account">Create admin account</a> with a 6-digit code.</p>
+      <p class="form-note">No admin account yet?
+        <a href="/admin/create-account">Create admin account</a> with admin email and password.</p>
+      <p class="form-note">Forgot the admin password?
+        <a href="/admin/forgot-password">Reset it with a 6-digit code</a>.</p>
     </form>`;
   const createBody = `
     <h2>Create admin account</h2>
-    <p class="lede">First time here? Email yourself a 6-digit code, type it
-      below with the admin email, and create your admin password. No link
-      to click — after this you sign in any time with email + password.</p>
-    ${codeEntryForm("/admin/auth/confirm", "admin", "", { turnstileSiteKey })}
+    <p class="lede">Admin email and password only — no code. Create it
+      once, then sign in any time at <strong>/admin</strong>.</p>
+    ${formErrorBlock(errors)}
+    ${adminCreateAccountForm({ email, turnstileSiteKey })}
     <p class="form-note">Already created the admin account?
       <a href="/admin/account?tab=signin">Admin sign in</a>.</p>`;
   const content = `
@@ -11101,7 +11119,7 @@ function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null
       admin,
       turnstileSiteKey,
     }),
-    200,
+    errors.length ? 400 : 200,
     turnstileSiteKey
       ? { "Content-Security-Policy": turnstileContentSecurityPolicy() }
       : {},
@@ -11110,10 +11128,11 @@ function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null
 
 function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }) {
   const content = `
-    <h1>Create or reset admin password</h1>
+    <h1>Reset admin password</h1>
     <p class="lede">Enter the admin email address and we will send a
       6-digit code to set a new password. The code expires in
-      30 minutes.</p>
+      30 minutes. This code is only for resetting a forgotten
+      password — creating the admin account needs no code.</p>
     ${formErrorBlock(errors)}
     ${codeEntryForm("/admin/auth/confirm", "admin", "", { turnstileSiteKey })}
     <p class="form-note">Remember the password?
@@ -11121,7 +11140,7 @@ function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }
   `;
   return adminHtmlResponse(
     adminLayout({
-      title: "Set or reset the admin password",
+      title: "Reset the admin password",
       activePath: "/admin/sign-in",
       content,
       admin,
@@ -11199,8 +11218,8 @@ async function handleAdminSignInRequest(request, env, url, admin) {
       admin,
       errors: [
         "That email address and password do not match the admin " +
-          "account. Check them and try again, or use the " +
-          "6-digit code below if no password is set yet.",
+          "account. Check them and try again. First time? " +
+          "Create the admin account with email and password.",
       ],
       turnstileSiteKey,
       email,
@@ -11259,7 +11278,121 @@ async function handleAdminSignInRequest(request, env, url, admin) {
   }
 }
 
-// Admin forgot / first set: email a 6-digit password code.
+// Stage 63: create the admin account directly — admin email +
+// password + repeat, no code. Only an active allowlisted admin row
+// with NO password yet can be claimed this way; the conditional
+// update (password_hash IS NULL) makes a double-submit/race safe:
+// the loser is told the account already exists and to sign in.
+// Forgot-password codes remain only for resetting an existing
+// password. Success signs the admin in immediately (30-day session).
+async function handleAdminCreateAccount(request, env, url, admin) {
+  if (!originAllowed(request, url)) return adminForbiddenPage(admin);
+  if (admin) return adminRedirect("/admin", 303);
+  const turnstileSiteKey = env.TURNSTILE_SITE_KEY
+    ? String(env.TURNSTILE_SITE_KEY)
+    : null;
+  const failPage = (errors, email = "") => adminAccountAccessPage({
+    admin, tab: "create", turnstileSiteKey, errors, email,
+  });
+  const form = await readForm(request);
+  if (!form) return failPage(["The form could not be read. Please try again."]);
+  const email = normalizeEmail(form.get("email"));
+  if (!(await turnstileOk(env, request, form))) {
+    return failPage(["The verification check failed. Please try again."], email);
+  }
+  const errors = [];
+  if (!validEmail(email)) errors.push("Enter the admin email address.");
+  errors.push(...passwordPolicyErrors(
+    form.get("password"), form.get("confirm_password"),
+  ));
+  if (errors.length) return failPage(errors, email);
+
+  const ipHash = await identifierHash(env, clientIp(request)).catch(() => null);
+  const emailHash = await identifierHash(env, email).catch(() => null);
+  const fail = async (reason, message) => {
+    await audit(env, {
+      actorType: "admin",
+      action: "admin_account_create_failed",
+      targetType: "admin",
+      targetHash: emailHash,
+      ipHash,
+      details: { reason },
+    });
+    return failPage([message], email);
+  };
+  try {
+    if (!ipHash || !emailHash) throw new UpstreamError(0, "not_configured");
+    const emailLimited = await rateLimitExceeded(env, "admin_create_email", emailHash);
+    const ipLimited = await rateLimitExceeded(env, "admin_create_ip", ipHash);
+    if (emailLimited || ipLimited) {
+      return fail("rate_limited",
+        "Too many tries. Wait a few minutes, then try again.");
+    }
+    const credentials = await findAdminCredentials(env, email);
+    if (!credentials || !credentials.is_active) {
+      return fail("no_admin",
+        "This email is not the HONEYBADGER admin email. Check it and try again.");
+    }
+    if (credentials.password_hash) {
+      return fail("already_created",
+        "The admin account is already created. Sign in at /admin with your admin email and password. Forgot it? Use Forgot password.");
+    }
+    const hashed = await hashPassword(String(form.get("password")));
+    const updated = await sbUpdateReturning(
+      env,
+      "hb2_admin_allowlist",
+      new URLSearchParams({
+        id: `eq.${credentials.id}`,
+        is_active: "eq.true",
+        password_hash: "is.null",
+      }),
+      { ...hashed, updated_at: new Date().toISOString() },
+    );
+    if (!Array.isArray(updated) || !updated.length) {
+      return fail("already_created",
+        "The admin account is already created. Sign in at /admin with your admin email and password. Forgot it? Use Forgot password.");
+    }
+    // Any outstanding reset codes/sessions from before creation die.
+    await sbUpdate(env, "hb2_admin_login_tokens", new URLSearchParams({
+      email_normalized: `eq.${email}`,
+      consumed_at: "is.null", invalidated_at: "is.null",
+    }), { invalidated_at: new Date().toISOString() }).catch(() => {});
+    await sbUpdate(env, "hb2_admin_sessions", new URLSearchParams({
+      admin_id: `eq.${credentials.id}`,
+      revoked_at: "is.null",
+    }), { revoked_at: new Date().toISOString() }).catch(() => {});
+
+    const rawSession = await createAdminSession(env, credentials.id, ipHash);
+    const adminHash = await identifierHash(env, credentials.id).catch(() => null);
+    await audit(env, {
+      actorType: "admin",
+      actorHash: adminHash,
+      action: "admin_account_created",
+      targetType: "admin",
+      targetHash: emailHash,
+      ipHash,
+      details: { method: "email_password" },
+    });
+    await audit(env, {
+      actorType: "admin",
+      actorHash: adminHash,
+      action: "admin_login_succeeded",
+      targetType: "admin",
+      targetHash: emailHash,
+      ipHash,
+      details: { method: "password", via: "direct_create" },
+    });
+    return adminRedirect("/admin", 303, {
+      "Set-Cookie": adminSessionCookieHeader(rawSession),
+    });
+  } catch (error) {
+    console.error("admin account create failed", error && error.status);
+    return fail("error",
+      "The admin account could not be created just now. Please try again.");
+  }
+}
+
+// Admin forgot password only: email a 6-digit reset code.
 // Always the identical generic page.
 async function handleAdminForgotPasswordRequest(request, env, url, admin) {
   if (!originAllowed(request, url)) return adminForbiddenPage(admin);
@@ -11315,7 +11448,7 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
       );
       try {
         const token = await issueAdminSetPasswordToken(env, adminRow, ipHash);
-        const text = ["Hello,", "", "Your HONEYBADGER admin password code is:", "", token, "", "Type this 6-digit code on the HONEYBADGER account page (Admin account tab) to create or reset the admin password. The code expires in 30 minutes and can be used once.", "If you did not request it, ignore this email.", "", "HONEYBADGER"].join("\n");
+        const text = ["Hello,", "", "Your HONEYBADGER admin password code is:", "", token, "", "Type this 6-digit code on the HONEYBADGER account page (Admin account tab) to reset the admin password. The code expires in 30 minutes and can be used once.", "If you did not request it, ignore this email.", "", "HONEYBADGER"].join("\n");
         const html = emailHtml({ paragraphs: ["Hello,", `Your HONEYBADGER admin password code is: ${token}`], after: ["Type this 6-digit code on the HONEYBADGER account page, Admin account tab. It expires in 30 minutes and can be used once.", "HONEYBADGER"] });
         await sendEmail(env, {
           to: adminRow.email_normalized,
@@ -11369,12 +11502,12 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
 
 function adminConfirmPage(admin, { errors = [], token = "", email = "" } = {}) {
   const content = `
-    <h1>Create admin password</h1>
-    <p class="lede">Admin account: type the admin email, the 6-digit code we sent, and your new admin password.
+    <h1>Reset admin password</h1>
+    <p class="lede">Forgot the admin password? Type the admin email, the 6-digit code we sent, and your new admin password.
       No link to click. After this you sign in any time with admin email + password.</p>
     ${formErrorBlock(errors)}
     ${codeEntryForm("/admin/auth/confirm", "admin", email)}`;
-  return adminHtmlResponse(adminLayout({ title: "Create admin password", activePath: "/admin/sign-in", content, admin }), errors.length ? 400 : 200);
+  return adminHtmlResponse(adminLayout({ title: "Reset admin password", activePath: "/admin/sign-in", content, admin }), errors.length ? 400 : 200);
 }
 
 // Stage 62: plain reason — wrong code vs expired/used vs format.
@@ -18032,12 +18165,17 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
     });
   }
   if (path === "/admin/create-account") {
-    if (!isRead) return adminMethodNotAllowed(admin);
-    return adminAccountAccessPage({
-      admin,
-      tab: url.searchParams.get("tab") ?? "create",
-      turnstileSiteKey,
-    });
+    if (isRead) {
+      return adminAccountAccessPage({
+        admin,
+        tab: url.searchParams.get("tab") ?? "create",
+        turnstileSiteKey,
+      });
+    }
+    if (method === "POST") {
+      return handleAdminCreateAccount(request, env, url, admin);
+    }
+    return adminMethodNotAllowed(admin);
   }
   if (path === "/admin/sign-in") {
     if (isRead) return adminSignInPage({ admin, turnstileSiteKey });
@@ -25910,8 +26048,8 @@ const INFO_PAGES = {
     <h2 class="section-heading">Your password</h2>
     <p>You sign in with your email address and a password you choose.
       We never store your password itself — only a salted, one-way
-      hash of it. A one-time 6-digit code emailed to you is used only to set your first
-      password or reset a forgotten one; it expires after 30 minutes
+      hash of it. A one-time 6-digit code emailed to you is used only to
+      reset a forgotten password; it expires after 30 minutes
       and can be used once. Sessions are likewise stored only as
       hashes, never as usable tokens.</p>
     <h2 class="section-heading">How we use your information</h2>

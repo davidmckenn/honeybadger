@@ -738,7 +738,7 @@ const codeFrom60 = (email) => email?.textContent?.match(/password code is:\s*(\d
 const SEND = "Send code";
 reset();
 let r = await call("/health");
-check("health: stage 62", r.text.includes('"stage":62'));
+check("health: stage 63", r.text.includes('"stage":63'));
 for (const [path, action] of [
   ["/admin", "/admin/forgot-password"],
   ["/admin/account?tab=create", "/admin/forgot-password"],
@@ -749,16 +749,18 @@ for (const [path, action] of [
   ["/account-access?tab=forgot", "/forgot-password"],
 ]) {
   r = await call(path);
-  check(`send-code button small inline on ${path}`,
-    r.response.status === 200 && r.text.includes(SEND) &&
-    r.text.includes('class="send-code-inline"') &&
-    r.text.includes(`formaction="${action}"`) && r.text.includes('name="email"') &&
-    r.text.includes("data-send-code-button"));
+  const noCode63 = ["/admin", "/admin/account?tab=create", "/admin/create-account", "/account-access?tab=admin"].includes(path);
+  check(noCode63 ? `no code field on ${path} (Stage 63)` : `send-code button small inline on ${path}`,
+    r.response.status === 200 && r.text.includes('name="email"') &&
+    (noCode63
+      ? !r.text.includes('name="code"') && !r.text.includes("data-send-code-button")
+      : r.text.includes(SEND) && r.text.includes('class="send-code-inline"') &&
+        r.text.includes(`formaction="${action}"`) && r.text.includes("data-send-code-button")));
 }
 r = await call("/admin");
-check("/admin: login form retained beside send-code form",
+check("/admin: login form only, forgot secondary (Stage 63)",
   r.text.includes('action="/admin/sign-in"') && r.text.includes('name="password"') &&
-  r.text.includes("Need a 6-digit code?"));
+  r.text.includes('href="/admin/forgot-password"') && !r.text.includes('name="code"'));
 // Clicking send (POST) for admin: confirmation + resend countdown + code emailed.
 reset();
 await seedAdmin();
@@ -813,8 +815,8 @@ check("app.js: resend countdown disables then re-enables",
 import { readFileSync } from "node:fs";
 const src60 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62, small inline button CSS, no old secondary label",
-  src60.includes("const BUILD_STAGE = 62;") &&
-  src60.includes('SW_CACHE_VERSION = "hb2-v62-1"') &&
+  src60.includes("const BUILD_STAGE = 63;") &&
+  src60.includes('SW_CACHE_VERSION = "hb2-v63-1"') &&
   src60.includes(".send-code-inline") && !src60.includes("min-height: 64px") &&
   src60.includes(SEND) && !src60.includes("Email me a 6-digit code") &&
   !src60.includes("#token="));

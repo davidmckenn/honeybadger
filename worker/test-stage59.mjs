@@ -737,7 +737,7 @@ const PW59 = "Synthetic-Password-58";
 const codeFrom59 = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 62", r.text.includes('"stage":62'));
+check("health: stage 63", r.text.includes('"stage":63'));
 r = await call("/admin");
 check("/admin signed out: 200 login page, no redirect",
   r.response.status === 200 && r.text.includes("HONEYBADGER Admin") &&
@@ -769,23 +769,21 @@ check("admin/account: no email-link artefacts",
   !r.text.includes("#token=") && !r.text.includes("set-password link"));
 // Create tab via query and alias.
 r = await call("/admin/account?tab=create");
-check("admin/account?tab=create: code request + code entry forms",
+check("admin/account?tab=create: direct create, no code (Stage 63)",
   r.response.status === 200 && r.text.includes("Create admin account") &&
-  r.text.includes('formaction="/admin/forgot-password"') &&
-  r.text.includes("Send code") &&
-  r.text.includes('action="/admin/auth/confirm"') &&
-  r.text.includes('name="code"') && r.text.includes("Create admin password"));
+  r.text.includes('action="/admin/create-account"') &&
+  !r.text.includes('name="code"') && r.text.includes("Create admin password"));
 r = await call("/admin/create-account");
 check("admin/create-account alias: lands on create tab",
   r.response.status === 200 && r.text.includes("HONEYBADGER Admin Account") &&
-  r.text.includes("Create admin account") && r.text.includes('name="code"'));
+  r.text.includes("Create admin account") && !r.text.includes('name="code"'));
 r = await call("/admin/create-account?tab=signin");
 check("admin/create-account?tab=signin: sign-in form",
   r.response.status === 200 && r.text.includes('action="/admin/sign-in"'));
 r = await call("/admin/account", { method: "POST", form: {} });
 check("admin/account POST signed out: 405", r.response.status === 405);
 r = await call("/admin/create-account", { method: "POST", form: {} });
-check("admin/create-account POST: 405", r.response.status === 405);
+check("admin/create-account POST empty: 400 create page (Stage 63)", r.response.status === 400 && r.text.includes("Create admin account"));
 // Links from existing doors.
 r = await call("/admin/sign-in");
 check("admin sign-in page links special admin link",
@@ -845,7 +843,7 @@ check("signed-in alias: already-signed-in notice",
 import { readFileSync } from "node:fs";
 const src59 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62 routes + shortcut, no email links",
-  src59.includes("const BUILD_STAGE = 62;") &&
+  src59.includes("const BUILD_STAGE = 63;") &&
   src59.includes('"/admin/create-account"') &&
   src59.includes("adminAccountAccessPage") &&
   src59.includes('name: "Admin Account"') &&

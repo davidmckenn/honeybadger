@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-062
+Version: HB2-WORKER-SPEC-063
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4619,3 +4619,48 @@ to type, and every failure looked the same.
   plain reasons; Stage 5/60 10-minute copy assertions now 30.
   Gates unchanged: send cap 0. No upload, deploy, migration or
   push in this stage.
+
+## Stage 63 — remove code complexity
+
+Founder: the code system is too complex. Creating an account is
+now simple email + password; codes exist only to reset a forgotten
+password (secondary link).
+
+- `/admin/create-account` (and `/admin/account?tab=create`, and the
+  `/account-access` Admin tab): **admin email + create password +
+  repeat password only — no code field, no Send code button.**
+  POST creates immediately and signs in (30-day session) when the
+  email is the active allowlisted admin and no password is set yet.
+  The claim update is conditional (`password_hash IS NULL`), so a
+  double-submit/race cannot overwrite: if a password already
+  exists the page says the admin account is already created and to
+  sign in at `/admin` (forgot → reset link). Non-allowlisted email,
+  weak password and mismatch get plain errors. Rate limits
+  `admin_create_email` 5/hr, `admin_create_ip` 10/hr; origin +
+  Turnstile as elsewhere; audit `admin_account_created` /
+  `admin_account_create_failed` (hashed identifiers only).
+  Outstanding reset codes/sessions are invalidated on creation.
+  No email is sent on create.
+- `/admin` login: email + password only; the code-entry section is
+  removed. Create admin account and Forgot password are secondary
+  links.
+- Forgot password (admin + applicant) keeps the 6-digit code,
+  reset-only wording ("Reset admin password", "Set new admin
+  password and sign in"); Stage 62 friendliness (30 minutes,
+  earlier codes stay valid, plain reasons) unchanged there.
+- Applicant create (`/register`) remains email + password (+ name
+  and consents), no code; sign-in/forgot copy no longer suggests a
+  code to set a first password. Privacy copy updated: codes only
+  reset a forgotten password.
+- BUILD_STAGE 63, SW cache hb2-v63-1. Tests: new
+  `test-stage63.mjs` (19 checks: no code field on create/login/
+  account pages, direct create + session + dashboard + sign-in
+  anytime, already-created, non-allowlisted, mismatch/weak,
+  forgot reset-only, applicant create/sign-in, source scan, cap
+  0). Older-suite updates disclosed: health/SW/BUILD_STAGE 62→63
+  in suites 2–62; suites 57–62 create-page code assertions now
+  expect direct create/no code field, create-account POST empty
+  now 400 (was 405), reset-page code assertions unchanged.
+  Suites 2–63: 2,549 checks. Gates unchanged: send cap 0,
+  applicant-approval sending gate untouched. No upload, deploy,
+  migration or push in this stage.

@@ -739,9 +739,9 @@ const codeFrom62 = (email) => email?.textContent?.match(/password code is:\s*(\d
 const wrong62 = (code) => code === "000000" ? "111111" : "000000";
 reset();
 let r = await call("/health");
-check("health: stage 62", r.text.includes('"stage":62'));
-r = await call("/admin/create-account");
-check("code input: numeric, one-time-code, spaces allowed",
+check("health: stage 63", r.text.includes('"stage":63'));
+r = await call("/admin/forgot-password");
+check("reset code input: numeric, one-time-code, spaces allowed (Stage 63: reset only)",
   r.text.includes('inputmode="numeric"') &&
   r.text.includes('autocomplete="one-time-code"') &&
   r.text.includes('pattern="[0-9 ]{6,11}"') &&
@@ -833,8 +833,8 @@ check("earlier applicant code works, spaces trimmed",
 import { readFileSync } from "node:fs";
 const src62 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62, 30m TTL, no code invalidation on issue",
-  src62.includes("const BUILD_STAGE = 62;") &&
-  src62.includes('SW_CACHE_VERSION = "hb2-v62-1"') &&
+  src62.includes("const BUILD_STAGE = 63;") &&
+  src62.includes('SW_CACHE_VERSION = "hb2-v63-1"') &&
   src62.includes("PASSWORD_CODE_TTL_SECONDS = 30 * 60") &&
   src62.includes("normalizePasswordCode") &&
   !src62.includes("older codes are invalidated"));

@@ -737,7 +737,7 @@ const PW61 = "Synthetic-Password-61";
 const codeFrom61 = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 62", r.text.includes('"stage":62'));
+check("health: stage 63", r.text.includes('"stage":63'));
 for (const [path, sendAction] of [
   ["/admin", "/admin/forgot-password"],
   ["/admin/account?tab=create", "/admin/forgot-password"],
@@ -750,21 +750,25 @@ for (const [path, sendAction] of [
   r = await call(path);
   const codeIdx = r.text.indexOf('name="code"');
   const btnIdx = r.text.indexOf('class="send-code-inline"');
-  check(`small Send code at end of code field on ${path}`,
-    r.response.status === 200 && codeIdx > -1 && btnIdx > codeIdx &&
-    r.text.includes('class="code-row"') &&
-    r.text.includes(`formaction="${sendAction}"`) &&
-    r.text.includes("formnovalidate") &&
-    r.text.includes(">Send code</button>") &&
-    r.text.includes("data-send-code-button") &&
+  const noCode63 = ["/admin", "/admin/account?tab=create", "/admin/create-account", "/account-access?tab=admin"].includes(path);
+  check(noCode63 ? `no code field on ${path} (Stage 63)` : `small Send code at end of code field on ${path}`,
+    r.response.status === 200 &&
+    (noCode63
+      ? codeIdx === -1 && btnIdx === -1
+      : codeIdx > -1 && btnIdx > codeIdx &&
+        r.text.includes('class="code-row"') &&
+        r.text.includes(`formaction="${sendAction}"`) &&
+        r.text.includes("formnovalidate") &&
+        r.text.includes(">Send code</button>") &&
+        r.text.includes("data-send-code-button")) &&
     !r.text.includes("Send 6-digit code to my email") &&
     !r.text.includes("button-primary send-code"));
 }
 r = await call("/admin");
-check("/admin: login form retained, code entry below",
+check("/admin: login form only, no code entry (Stage 63)",
   r.text.includes('action="/admin/sign-in"') &&
-  r.text.includes('action="/admin/auth/confirm"') &&
-  r.text.includes("Need a 6-digit code?"));
+  !r.text.includes('action="/admin/auth/confirm"') &&
+  r.text.includes('href="/admin/create-account"'));
 // Inline button submits email to forgot endpoint (formaction target).
 reset();
 await seedAdmin();
@@ -810,8 +814,8 @@ check("app.js: resend countdown + submitter disable",
 import { readFileSync } from "node:fs";
 const src61 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62, small inline style shared with Show, no big button",
-  src61.includes("const BUILD_STAGE = 62;") &&
-  src61.includes('SW_CACHE_VERSION = "hb2-v62-1"') &&
+  src61.includes("const BUILD_STAGE = 63;") &&
+  src61.includes('SW_CACHE_VERSION = "hb2-v63-1"') &&
   src61.includes(".password-toggle, .send-code-inline") &&
   src61.includes(".password-row, .code-row") &&
   !src61.includes("min-height: 64px") &&
