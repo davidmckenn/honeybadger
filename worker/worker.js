@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 65;
+const BUILD_STAGE = 66;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1710,7 +1710,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v65-1";
+var SW_CACHE_VERSION = "hb2-v66-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -3388,6 +3388,10 @@ button.settings-row {
 }
 button.settings-row:hover { background: var(--hover); }
 .settings-row-danger .settings-row-label { color: var(--error-text); }
+.button-danger { display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--error-text);
+  background: transparent; color: var(--error-text); font: inherit; font-weight: 700; cursor: pointer; }
+.button-danger:hover { background: var(--error-text); color: #fff; }
 
 
 /* Stage 17: page navigation bar (Back + breadcrumb + Home). Sticky
@@ -7802,6 +7806,8 @@ const NOTICE_MESSAGES = {
     "Research tables are not available yet (REVIEW-008). Nothing was started.",
   research_failed:
     "That research run could not be started. Nothing was changed.",
+  account_deleted:
+    "Your account and your HONEYBADGER data have been deleted.",
 };
 
 // Stage 15: positive-completion notice codes get an animated
@@ -7829,6 +7835,7 @@ const SUCCESS_NOTICE_CODES = new Set([
   "ad_resumed",
   "ad_deleted",
   "ads_placeholder_saved",
+  "account_deleted",
 ]);
 const SUCCESS_ADMIN_NOTICE_CODES = new Set([
   "source_created",
@@ -7862,6 +7869,7 @@ const SUCCESS_ADMIN_NOTICE_CODES = new Set([
   "profile_saved",
   "photo_updated",
   "photo_removed",
+  "applicant_deleted",
 ]);
 
 function successCheckSvg() {
@@ -10203,6 +10211,122 @@ async function applicationDetailPage(env, url, id, auth) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Stage 66: delete applicant account (admin + self-service)
+//
+// Permanent and irreversible. Storage objects (private documents +
+// uploaded avatar) go first so a storage failure leaves the account
+// intact and retryable; then every applicant-owned row is deleted
+// explicitly (not relying on FK cascades alone, and covering the
+// polymorphic hb2_memories owner and hb2_jobs payload references),
+// then the applicant row itself. Audit rows keep only hashed ids.
+// ---------------------------------------------------------------------------
+
+async function deleteRowsIfTable(env, table, params) {
+  try {
+    await sbDelete(env, table, params);
+  } catch (error) {
+    if (!isMissingTableError(error)) throw error;
+  }
+}
+
+async function deleteApplicantAccount(env, applicantId) {
+  let applicantRows;
+  try {
+    applicantRows = await sbSelect(env, "hb2_applicants",
+      new URLSearchParams({ select: "id,avatar_url",
+        id: `eq.${applicantId}`, limit: "1" }));
+  } catch (error) {
+    if (!isMissingColumnError(error)) throw error;
+    applicantRows = await sbSelect(env, "hb2_applicants",
+      new URLSearchParams({ select: "id",
+        id: `eq.${applicantId}`, limit: "1" }));
+  }
+  if (!Array.isArray(applicantRows) || !applicantRows.length) return null;
+  const applicant = applicantRows[0];
+
+  const documents = await sbSelect(env, "hb2_applicant_documents",
+    new URLSearchParams({ select: "id,storage_path,storage_bucket",
+      applicant_id: `eq.${applicantId}`, limit: "1000" }));
+  const applications = await sbSelect(env, "hb2_applications",
+    new URLSearchParams({ select: "id",
+      applicant_id: `eq.${applicantId}`, limit: "1000" }));
+  const applicationIds = (Array.isArray(applications) ? applications : [])
+    .map((row) => row.id);
+
+  let storageDeleted = 0;
+  for (const doc of Array.isArray(documents) ? documents : []) {
+    if (!doc.storage_path) continue;
+    await storageDelete(env, doc.storage_path,
+      { bucket: doc.storage_bucket || DOCUMENT_BUCKET });
+    storageDeleted += 1;
+  }
+  if (applicant.avatar_url) {
+    await deleteAvatarObject(env, applicant.avatar_url);
+    storageDeleted += 1;
+  }
+
+  for (let i = 0; i < applicationIds.length; i += 100) {
+    const chunk = applicationIds.slice(i, i + 100).join(",");
+    for (const table of ["hb2_follow_ups", "hb2_outbox",
+      "hb2_application_events"]) {
+      await deleteRowsIfTable(env, table,
+        new URLSearchParams({ application_id: `in.(${chunk})` }));
+    }
+  }
+  const byApplicant = () =>
+    new URLSearchParams({ applicant_id: `eq.${applicantId}` });
+  for (const table of ["hb2_applicant_documents", "hb2_notifications",
+    "hb2_matches", "hb2_saved_opportunities", "hb2_consents",
+    "hb2_login_tokens", "hb2_applicant_sessions"]) {
+    await deleteRowsIfTable(env, table, byApplicant());
+  }
+  await deleteRowsIfTable(env, "hb2_memories", new URLSearchParams({
+    owner_type: "eq.applicant", owner_id: `eq.${applicantId}` }));
+  await deleteRowsIfTable(env, "hb2_jobs", new URLSearchParams({
+    "payload->>applicant_id": `eq.${applicantId}` }));
+  await sbDelete(env, "hb2_applications", byApplicant());
+  await sbDelete(env, "hb2_applicants",
+    new URLSearchParams({ id: `eq.${applicantId}` }));
+  return { documents: storageDeleted, applications: applicationIds.length };
+}
+
+async function handleDeleteOwnAccount(request, env, url, auth) {
+  if (!auth) return signInRedirect("/settings");
+  if (!originAllowed(request, url)) return forbiddenPage(auth);
+  const form = await readForm(request);
+  if (!form || !csrfOk(form, auth)) return forbiddenPage(auth);
+  const password = String(form.get("password") ?? "");
+  const confirm = String(form.get("confirm_delete") ?? "").trim();
+  if (confirm !== "DELETE") {
+    return settingsPage(env, url, auth, { errors: [
+      "Type DELETE exactly to confirm deleting your account."] });
+  }
+  try {
+    const credentials = await findApplicantCredentials(
+      env, auth.applicant.email_normalized);
+    const passwordOk = credentials && credentials.id === auth.applicant.id &&
+      await verifyPassword(password, credentials.password_hash,
+        credentials.password_salt);
+    if (!passwordOk) {
+      return settingsPage(env, url, auth, { errors: [
+        "That password is not correct. Your account was not deleted."] });
+    }
+    const result = await deleteApplicantAccount(env, auth.applicant.id);
+    if (!result) return signInRedirect("/settings");
+    await auditApplicant(env, request, auth, "applicant_account_deleted",
+      "applicant", auth.applicant.id,
+      { by: "self", documents: result.documents,
+        applications: result.applications });
+    return redirectResponse("/sign-in?notice=account_deleted", 303, {
+      "Set-Cookie": clearedCookieHeader() });
+  } catch (error) {
+    console.error("delete own account failed", error && error.status);
+    return serverErrorPage(auth);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Stage 4: settings (mode, daily limit, pause, consents, theme)
 //
@@ -10331,10 +10455,26 @@ async function settingsPage(env, url, auth, options = {}) {
     <h2 class="section-heading">Appearance</h2>
     ${themeSelector("theme-select-settings")}
     <h2 class="section-heading">Delete account</h2>
-    <p class="form-note">Account deletion is handled by the administrator
-      for now, so your documents and application history are removed in the
-      right order. Contact the administrator from your account email to
-      request deletion.</p>
+    <p class="form-note"><strong>This is permanent and cannot be undone.</strong>
+      Deleting your account removes your profile, documents, applications,
+      saved opportunities, matches, notifications and sign-in sessions
+      from HONEYBADGER.</p>
+    <form method="post" action="/settings/delete-account" data-single-submit>
+      <input type="hidden" name="csrf_token" value="${escapeHtml(auth.csrfToken)}">
+      <div class="form-field">
+        <label class="form-label" for="delete-account-password">Your password</label>
+        <input class="form-input" id="delete-account-password" name="password"
+          type="password" autocomplete="current-password" required>
+      </div>
+      <div class="form-field">
+        <label class="form-label" for="delete-account-confirm">Type DELETE to confirm</label>
+        <input class="form-input" id="delete-account-confirm" name="confirm_delete"
+          type="text" autocomplete="off" required>
+      </div>
+      <div class="form-actions">
+        <button class="button-danger" type="submit">Delete my account permanently</button>
+      </div>
+    </form>
   `;
 
   return htmlResponse(
@@ -10593,6 +10733,7 @@ const ADMIN_NOTICE_MESSAGES = {
   ad_resumed: "Ad resumed.",
   ad_deleted: "Ad deleted.",
   ads_placeholder_saved: "House placeholder setting saved.",
+  applicant_deleted: "Applicant account deleted permanently.",
 };
 
 function adminNoticeBlock(code) {
@@ -17303,7 +17444,7 @@ async function adminApplicantsPage(env, url, admin) {
     const rowsHtml = pageRows.length
       ? `<div class="admin-table-wrap"><table class="admin-table">
           <thead><tr><th>Name</th><th>Verified</th>
-            <th>Mode</th><th>State</th><th>Joined</th></tr></thead>
+            <th>Mode</th><th>State</th><th>Joined</th><th>Action</th></tr></thead>
           <tbody>${pageRows
             .map(
               (applicant, index) => `
@@ -17313,15 +17454,16 @@ async function adminApplicantsPage(env, url, admin) {
               <td>${escapeHtml(modeLabel(applicant.application_mode))}</td>
               <td>${applicant.deleted_at ? "Deleted" : applicant.is_paused ? "Paused" : "Active"}</td>
               <td>${escapeHtml(formatDateUtc(applicant.created_at))}</td>
+              <td><a class="button-danger" href="/admin/applicants/${escapeHtml(applicant.id)}/delete">Delete account</a></td>
             </tr>`,
             )
             .join("")}</tbody></table></div>`
       : emptyState("No applicants yet.");
     const content = `
       <h1>Applicants</h1>
-      <p class="lede">Read-only oversight. Account changes belong to the
-        applicant; deletion is handled outside this page so documents and
-        rows are removed in the right order.</p>
+      <p class="lede">Delete account permanently removes an applicant and
+        all their HONEYBADGER data. You will be asked to confirm first.</p>
+      ${adminNoticeBlock(url.searchParams.get("notice"))}
       ${rowsHtml}
       ${paginationNav("/admin/applicants", {}, page, hasNext)}
     `;
@@ -17335,6 +17477,66 @@ async function adminApplicantsPage(env, url, admin) {
     );
   } catch (error) {
     console.error("admin applicants failed", error && error.status);
+    return adminServerErrorPage(admin);
+  }
+}
+
+
+async function adminApplicantDeletePage(env, url, admin, applicantId, options = {}) {
+  const { errors = [] } = options;
+  try {
+    const rows = await sbSelect(env, "hb2_applicants", new URLSearchParams({
+      select: "id,full_name,created_at", id: `eq.${applicantId}`, limit: "1" }));
+    if (!Array.isArray(rows) || !rows.length) return adminNotFoundPage(admin);
+    const applicant = rows[0];
+    const content = `
+      <h1>Delete applicant account</h1>
+      <p class="lede"><strong>This is permanent and cannot be undone.</strong></p>
+      ${formErrorBlock(errors)}
+      <p>Deleting <strong>${escapeHtml(applicant.full_name)}</strong> (joined
+        ${escapeHtml(formatDateUtc(applicant.created_at))}) removes their
+        profile, documents and uploaded files, applications, saved
+        opportunities, matches, notifications, memories and sign-in
+        sessions from HONEYBADGER.</p>
+      <form method="post" action="/admin/applicants/${escapeHtml(applicant.id)}/delete" data-single-submit>
+        ${adminCsrfField(admin)}
+        <div class="form-field">
+          <label class="form-label" for="admin-delete-confirm">Type DELETE to confirm</label>
+          <input class="form-input" id="admin-delete-confirm" name="confirm_delete"
+            type="text" autocomplete="off" required>
+        </div>
+        <div class="form-actions">
+          <button class="button-danger" type="submit">Delete account permanently</button>
+          <a class="button-secondary" href="/admin/applicants">Cancel</a>
+        </div>
+      </form>`;
+    return adminHtmlResponse(adminLayout({
+      title: "Delete applicant account", activePath: "/admin/applicants",
+      content, admin }), errors.length ? 400 : 200);
+  } catch (error) {
+    console.error("admin applicant delete page failed", error && error.status);
+    return adminServerErrorPage(admin);
+  }
+}
+
+async function handleAdminApplicantDelete(request, env, url, admin, applicantId) {
+  if (!originAllowed(request, url)) return adminForbiddenPage(admin);
+  const form = await readForm(request);
+  if (!form || !adminCsrfOk(form, admin)) return adminForbiddenPage(admin);
+  if (String(form.get("confirm_delete") ?? "").trim() !== "DELETE") {
+    return adminApplicantDeletePage(env, url, admin, applicantId, { errors: [
+      "Type DELETE exactly to confirm deleting this account."] });
+  }
+  try {
+    const result = await deleteApplicantAccount(env, applicantId);
+    if (!result) return adminNotFoundPage(admin);
+    await auditAdmin(env, request, admin, "applicant_account_deleted",
+      "applicant", applicantId,
+      { by: "admin", documents: result.documents,
+        applications: result.applications });
+    return adminRedirect("/admin/applicants?notice=applicant_deleted");
+  } catch (error) {
+    console.error("admin applicant delete failed", error && error.status);
     return adminServerErrorPage(admin);
   }
 }
@@ -18414,6 +18616,22 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
       return adminNotFoundPage(admin);
     }
     return handleOpportunityUpdate(request, env, url, admin, opportunityMatch[1]);
+  }
+  const applicantDeleteMatch = path.match(
+    /^\/admin\/applicants\/([^/]+)\/delete$/,
+  );
+  if (applicantDeleteMatch) {
+    if (!UUID_PATTERN.test(applicantDeleteMatch[1])) {
+      return adminNotFoundPage(admin);
+    }
+    if (isRead) {
+      return adminApplicantDeletePage(env, url, admin, applicantDeleteMatch[1]);
+    }
+    if (method === "POST") {
+      return handleAdminApplicantDelete(
+        request, env, url, admin, applicantDeleteMatch[1]);
+    }
+    return adminMethodNotAllowed(admin);
   }
   if (path === "/admin/applicants") {
     if (!isRead) return adminMethodNotAllowed(admin);
@@ -26807,6 +27025,10 @@ async function handleRequest(request, env, ctx) {
     }
     if (method === "POST") return handleSettingsSave(request, env, url, auth);
     return methodNotAllowed();
+  }
+  if (path === "/settings/delete-account") {
+    if (method !== "POST") return methodNotAllowed();
+    return handleDeleteOwnAccount(request, env, url, auth);
   }
   if (path === "/settings/consents") {
     if (method !== "POST") return methodNotAllowed();

@@ -728,7 +728,7 @@ function eventsFor(applicationId, eventType = null) {
     ctx,
   );
   const text = await response.text();
-  check("health: stage 65", text.includes('"stage":65'));
+  check("health: stage 65", text.includes('"stage":66'));
 }
 
 // Cap 0 (production state): the pipeline is inert. The batch stops at the

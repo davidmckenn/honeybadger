@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-065
+Version: HB2-WORKER-SPEC-066
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4728,3 +4728,35 @@ password (secondary link).
   health/SW/BUILD_STAGE 64→65 in suites 2–64. Gates unchanged:
   send cap 0, trusted auto-publish rules unchanged, lawful routes
   only. No upload, deploy, SQL, cron activation or push.
+
+## Stage 66 — delete applicant account
+
+- Founder: under Applicants there was nothing to delete an
+  applicant account if they desire.
+- Admin `/admin/applicants`: **Delete account** button per
+  applicant → confirm page `/admin/applicants/:id/delete` with
+  plain irreversible warning; admin must type `DELETE` exactly
+  (origin + CSRF checked). Success redirects with
+  `applicant_deleted` notice.
+- Applicant Settings: **Delete my account permanently** form —
+  current password + type `DELETE`; wrong password/confirm
+  rejected plainly, account kept. Success clears the session
+  cookie and redirects to sign-in with `account_deleted` notice.
+- Shared `deleteApplicantAccount`: storage objects first
+  (private documents + uploaded avatar, so a storage failure
+  leaves the account intact and retryable), then explicit row
+  deletion — follow-ups/outbox/application events (by
+  application), documents, notifications, matches, saved
+  opportunities, consents, login tokens, sessions, memories
+  (polymorphic owner), agent jobs (payload applicant_id),
+  applications, finally the applicant row. No migration.
+- Audit `applicant_account_deleted` with `by: admin|self`,
+  document/application counts, hashed ids only.
+- BUILD_STAGE 66, SW cache hb2-v66-1. Tests: new
+  `test-stage66.mjs` (34 checks: admin button/confirm/wrong
+  confirm/full graph+storage deletion/other applicant kept,
+  self-service wrong password/confirm/delete/cookie cleared/
+  cannot sign in again, audit, cap 0, no email). Older-suite
+  updates disclosed: health/SW/BUILD_STAGE 65→66 in suites
+  2–65. Gates unchanged: send cap 0. No upload, deploy, SQL
+  or push in this stage.

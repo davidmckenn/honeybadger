@@ -740,7 +740,7 @@ const noCodeField63 = (text) =>
   !text.includes("6-digit code from your email");
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":65'));
+check("health: stage 65", r.text.includes('"stage":66'));
 // Create page: email + password + repeat only.
 r = await call("/admin/create-account");
 check("create page: email+password+repeat, no code field",
@@ -847,8 +847,8 @@ check("applicant sign in any time", r.response.status === 303);
 import { readFileSync } from "node:fs";
 const src63 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 64, direct create handler, conditional claim",
-  src63.includes("const BUILD_STAGE = 65;") &&
-  src63.includes('SW_CACHE_VERSION = "hb2-v65-1"') &&
+  src63.includes("const BUILD_STAGE = 66;") &&
+  src63.includes('SW_CACHE_VERSION = "hb2-v66-1"') &&
   src63.includes("handleAdminCreateAccount") &&
   src63.includes('password_hash: "is.null"') &&
   src63.includes("admin_create_email"));
@@ -921,8 +921,8 @@ check("homepage evergreen: rolling shown, closed never backfilled",
   !r.text.includes("Recently Closed Role"));
 const src65 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 65, 4 crons documented not live, pool additions unverified",
-  src65.includes("const BUILD_STAGE = 65;") &&
-  src65.includes('SW_CACHE_VERSION = "hb2-v65-1"') &&
+  src65.includes("const BUILD_STAGE = 66;") &&
+  src65.includes('SW_CACHE_VERSION = "hb2-v66-1"') &&
   ["0 5 * * *", "0 8 * * *", "0 12 * * *", "0 16 * * *"]
     .every((c) => src65.includes(c)) &&
   src65.includes("DOCUMENTED ONLY") &&
