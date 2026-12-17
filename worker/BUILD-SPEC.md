@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-068
+Version: HB2-WORKER-SPEC-069
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4843,3 +4843,50 @@ password (secondary link).
   disclosed: health/SW/BUILD_STAGE 67→68 in suites 2–67. Gates
   unchanged: trusted auto-publish rules, send cap 0, lawful
   routes only. No upload, deploy, SQL or push in this stage.
+
+## Stage 69 — No nonsense generic pages
+
+- Founder: the one auto-posted homepage item was nonsense —
+  "Careers at CARE - Learn About Jobs", a generic careers landing
+  page, with generic work pages waiting as drafts. Root cause:
+  relevance points for a `/careers` path + official domain made a
+  landing page score as an opportunity.
+- **Generic-page assessment** (`genericPageAssessment`,
+  deterministic): generic title patterns (careers/jobs at X, learn
+  about jobs, work with us, join our team, about us, who we are,
+  our work, what we do, current vacancies/openings, home) and
+  generic final URL segments (`/careers`, `/jobs`, `/about-us`,
+  `/our-work`, `/work-with-us`, `/opportunities`, site root, …)
+  mark a page generic unless rescued by specific opportunity
+  signals: a specific role/programme title plus another signal,
+  or a stated deadline plus eligibility/requirements/application
+  email. Specific signals counted: specific title, deadline
+  (field or dated deadline text), eligibility/requirements,
+  apply route (email, distinct apply URL, how-to-apply, apply
+  wording). No specific signal at all also blocks auto-publish
+  (without hiding a manually published homepage row).
+- **Auto-publish gate:** generic pages never auto-publish. They
+  stay draft exceptions with reason `generic_page` (plain label
+  "Generic careers/about page, not a specific opportunity" in
+  Start diagnostics and the exception queue; audit records
+  `generic_page` + `specific_signals`). Admin can still publish
+  manually after review. Browser relevance also penalises generic
+  pages (`-generic_page`) so they rank as articles/uncertain.
+- **Homepage quality filter:** closing-soon, latest and evergreen
+  sections filter out generic rows, so a generic page published
+  before this rule disappears from the homepage immediately
+  (admin can delete/unpublish it in Posted). List columns now
+  include source/apply/summary/eligibility fields the filter
+  needs; a missing URL alone is not a generic path.
+- BUILD_STAGE 69, SW cache hb2-v69-1. Tests: new
+  `test-stage69.mjs` (12 checks: live generic careers landing
+  held as draft with `generic_page` audit + plain label + absent
+  homepage, our-work/about/work-with-us/careers variants stay
+  draft after poster, specific Nurse Vacancy still publishes and
+  shows, pre-existing generic published hidden by homepage
+  quality filter, specific-title + deadline/eligibility rescue
+  publishes, cap 0, no email). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE/stage-stamp 68→69 in suites 2–68. Gates
+  unchanged otherwise: trusted auto-publish rules, send cap 0,
+  lawful routes only. No upload, deploy, SQL or push in this
+  stage.

@@ -740,7 +740,7 @@ const noCodeField63 = (text) =>
   !text.includes("6-digit code from your email");
 reset();
 let r = await call("/health");
-check("health: stage 66", r.text.includes('"stage":68'));
+check("health: stage 66", r.text.includes('"stage":69'));
 // Create page: email + password + repeat only.
 r = await call("/admin/create-account");
 check("create page: email+password+repeat, no code field",
@@ -847,8 +847,8 @@ check("applicant sign in any time", r.response.status === 303);
 import { readFileSync } from "node:fs";
 const src63 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 64, direct create handler, conditional claim",
-  src63.includes("const BUILD_STAGE = 68;") &&
-  src63.includes('SW_CACHE_VERSION = "hb2-v68-1"') &&
+  src63.includes("const BUILD_STAGE = 69;") &&
+  src63.includes('SW_CACHE_VERSION = "hb2-v69-1"') &&
   src63.includes("handleAdminCreateAccount") &&
   src63.includes('password_hash: "is.null"') &&
   src63.includes("admin_create_email"));
@@ -987,8 +987,8 @@ r = await call("/sign-in", { form: {
 check("deleted applicant cannot sign in again", r.response.status !== 303);
 const src66 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 66 delete handlers",
-  src66.includes("const BUILD_STAGE = 68;") &&
-  src66.includes('SW_CACHE_VERSION = "hb2-v68-1"') &&
+  src66.includes("const BUILD_STAGE = 69;") &&
+  src66.includes('SW_CACHE_VERSION = "hb2-v69-1"') &&
   src66.includes("deleteApplicantAccount") &&
   src66.includes("handleDeleteOwnAccount") &&
   src66.includes("handleAdminApplicantDelete"));

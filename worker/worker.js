@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 68;
+const BUILD_STAGE = 69;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -330,6 +330,8 @@ const UUID_PATTERN =
 // selectOpportunities. Rendering only ever shows https logo URLs.
 const OPPORTUNITY_LIST_COLUMNS =
   "id,title,organization,category,country_code,location_text,is_remote," +
+  "source_url,application_url,application_email,rewritten_summary," +
+  "eligibility,requirements,how_to_apply," +
   "deadline_at,published_at,logo_url,funding_type";
 const OPPORTUNITY_DETAIL_COLUMNS =
   "id,title,organization,category,country_code,location_text,is_remote," +
@@ -1710,7 +1712,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v68-1";
+var SW_CACHE_VERSION = "hb2-v69-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -4683,14 +4685,24 @@ async function homePage(env, auth, lang = "en") {
       order: "deadline_at.asc,published_at.desc.nullslast",
       closingSoon: true,
     });
-    closingSoon = closing.rows;
+    // Stage 69 homepage quality filter: a generic landing page
+    // published before this rule (or manually) never shows here.
+    const quality = (row) => !genericPageAssessment({
+      title: row.title, url: row.source_url,
+      summary: row.rewritten_summary, deadline_at: row.deadline_at,
+      eligibility: row.eligibility, requirements: row.requirements,
+      application_email: row.application_email,
+      application_url: row.application_url,
+      how_to_apply: row.how_to_apply,
+    }).generic;
+    closingSoon = closing.rows.filter(quality);
     // Fetch enough latest rows to still show 10 after de-duplication.
     const recent = await listOpportunities(env, {
       limit: HOME_LIMIT + closingSoon.length,
       order: "published_at.desc.nullslast,deadline_at.asc.nullslast",
     });
     const closingIds = new Set(closingSoon.map((row) => row.id));
-    latest = recent.rows
+    latest = recent.rows.filter(quality)
       .filter((row) => !closingIds.has(row.id))
       .slice(0, HOME_LIMIT);
     // Stage 65 evergreen backfill: if fresh sections are thin, add
@@ -4703,7 +4715,8 @@ async function homePage(env, auth, lang = "en") {
         rollingOnly: true,
       });
       const shown = new Set([...closingSoon, ...latest].map((r) => r.id));
-      evergreen = rolling.rows.filter((r) => !shown.has(r.id)).slice(0, 12);
+      evergreen = rolling.rows.filter(quality)
+        .filter((r) => !shown.has(r.id)).slice(0, 12);
     }
   } catch (error) {
     console.error("home opportunities failed", error && error.status);
@@ -13764,6 +13777,89 @@ function classifyBrowserDomain(urlValue) {
   };
 }
 
+
+// Stage 69: generic landing pages are not opportunities. A careers
+// home / about / our-work page can sit on an official domain and
+// mention jobs, so relevance points alone let "Careers at CARE -
+// Learn About Jobs" auto-publish. Generic markers now need rescue
+// by specific opportunity signals: a specific role/programme title
+// plus another signal, or a stated deadline plus eligibility /
+// requirements / application email. No specific signal at all is
+// also generic. Deterministic only; admin can still publish a
+// draft manually after review.
+const GENERIC_TITLE_PATTERNS = [
+  /^(careers?|jobs?|vacancies|opportunities|employment)( (at|with|in|home|overview|page))?\b/,
+  /\blearn about (jobs|careers|working)\b/,
+  /^(work with us|join us|join our team|working (at|with|for) .+|life at .+)$/,
+  /^(about( us)?|who we are|our work|what we do|our mission|our story)\b/,
+  /\b(about us|our work|what we do|who we are)\s*$/,
+  /^(current )?(vacancies|openings|opportunities|positions|job openings|open positions)$/,
+  /^(home|homepage|welcome)\b/,
+];
+const GENERIC_PATH_SEGMENTS = new Set([
+  "careers", "career", "jobs", "job", "vacancies", "opportunities",
+  "work-with-us", "join-us", "join-our-team", "about", "about-us",
+  "who-we-are", "our-work", "what-we-do", "our-mission", "home",
+  "employment", "current-vacancies", "open-positions",
+]);
+const SPECIFIC_TITLE_PATTERN =
+  /\b(vacanc(y|ies)|officer|manager|coordinator|consultant|director|analyst|engineer|nurse|teacher|assistant|specialist|advisor|adviser|intern(ship)?|fellow(ship)?|scholarship|grant|training|admission|call for (proposals|applications|papers)|programme|program|role|position|supervisor|technician|accountant|driver|cook|midwife|pharmacist|lecturer|researcher|developer|designer|editor|writer|lead|head of|chief|administrator|secretary|clerk|guard|operator|inspector|auditor|lawyer|doctor|surgeon|professor|principal|bursar|registrar|librarian)\b/;
+
+function genericPageAssessment(input = {}) {
+  const title = String(input.title ?? "").trim().toLowerCase()
+    .replace(/\s+/g, " ");
+  const text = String(input.text ?? input.snippet ?? input.summary ??
+    input.rewritten_summary ?? "").toLowerCase();
+  const urlValue = input.url ?? input.source_url ?? "";
+  let segments = [];
+  let parsedUrl = false;
+  try {
+    parsedUrl = true;
+    segments = new URL(urlValue).pathname.toLowerCase()
+      .split("/").map((part) => {
+        try { return decodeURIComponent(part); } catch { return part; }
+      }).filter(Boolean)
+      .map((part) => part.replace(/\.(html?|php|aspx?)$/, ""));
+  } catch { parsedUrl = false; }
+  const last = segments[segments.length - 1] ?? "";
+  const genericTitle = GENERIC_TITLE_PATTERNS.some(
+    (pattern) => pattern.test(title));
+  const genericPath = (parsedUrl && segments.length === 0) ||
+    GENERIC_PATH_SEGMENTS.has(last) ||
+    (segments.length >= 2 &&
+      GENERIC_PATH_SEGMENTS.has(segments[segments.length - 2]) &&
+      ["home", "index", "overview", "landing"].includes(last));
+  const specificTitle = !genericTitle && SPECIFIC_TITLE_PATTERN.test(title);
+  const signals = [];
+  if (specificTitle) signals.push("specific_title");
+  const datedDeadline =
+    /\b(deadline|closing date|closes? on|apply by|applications? close)\b[^.]{0,60}\b(\d{1,2}[\s/-])?(january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}[\s/-]\d{1,2}[\s/-]\d{2,4})/.test(text) ||
+    /\b(deadline|closing date)\s*[:\-]?\s*\d{4}-\d{2}-\d{2}/.test(text);
+  if (input.deadline_at || datedDeadline) signals.push("deadline");
+  if (input.eligibility || input.requirements ||
+      /\b(eligibility|eligible|who can apply|requirements?|qualifications?)\b/.test(text)) {
+    signals.push("eligibility");
+  }
+  const applyUrl = String(input.application_url ?? "");
+  const distinctApplyUrl = Boolean(applyUrl && urlValue &&
+    applyUrl.replace(/\/$/, "") !== String(urlValue).replace(/\/$/, ""));
+  if (input.application_email || distinctApplyUrl || input.how_to_apply ||
+      /\b(apply now|how to apply|submit (your )?application|application form)\b/.test(text)) {
+    signals.push("apply");
+  }
+  const rescued = (specificTitle && signals.length >= 2) ||
+    Boolean(input.deadline_at &&
+      (input.eligibility || input.requirements || input.application_email));
+  const generic = (genericTitle || genericPath) && !rescued;
+  return {
+    generic,
+    no_specific_signals: signals.length === 0,
+    generic_title: genericTitle,
+    generic_path: genericPath,
+    specific_signals: signals,
+  };
+}
+
 // Stage 45 relevance: score each result as an opportunity posting or
 // an editorial article. Deterministic signals only; the admin toggle
 // can show articles, and authenticity badges are unchanged.
@@ -13823,8 +13919,16 @@ function classifyBrowserResult(result, category) {
   if (newsHost && result.authenticity === "unknown") {
     score -= 35; signals.push("-news_domain");
   }
+  const genericPage = genericPageAssessment({
+    title: result.title, url: result.url, snippet: result.snippet,
+  });
+  if (genericPage.generic || genericPage.no_specific_signals) {
+    score -= 60; signals.push("-generic_page");
+  }
   const kind = score >= 25 ? "opportunity" : score <= 0 ? "article" : "uncertain";
-  return { ...result, relevance_score: score, relevance_kind: kind, relevance_signals: signals };
+  return { ...result, relevance_score: score, relevance_kind: kind,
+    relevance_signals: signals, generic_page: genericPage.generic,
+    specific_signals: genericPage.specific_signals };
 }
 
 function dedupeBrowserUrl(urlValue) {
@@ -15960,6 +16064,7 @@ const EXCEPTION_REASON_LABELS = {
   evidence_not_confirmed: "Evidence not confirmed",
   authenticity_below_85: "Authenticity below 85",
   not_opportunity_relevance: "Not a clear opportunity",
+  generic_page: "Generic page, not a specific opportunity",
   scam_flags_present: "Scam flags present",
   expired: "Expired",
   incomplete: "Incomplete details",
@@ -21739,7 +21844,22 @@ async function evaluateAutonomousPublish(env, {
   if (!applyRoute.emailOk) reasons.push("apply_email_domain_mismatch");
   if (!gate.ok || gate.unavailable) reasons.push("evidence_not_confirmed");
   if (score < AUTONOMOUS_AUTHENTICITY_MIN) reasons.push("authenticity_below_85");
-  if (rel.relevance_kind !== "opportunity") reasons.push("not_opportunity_relevance");
+  // Stage 69: generic landing/about/our-work/careers-home pages
+  // never auto-publish; they wait as draft exceptions.
+  const genericPage = genericPageAssessment({
+    title: opp.title, url: opp.source_url, text,
+    summary: opp.rewritten_summary, deadline_at: opp.deadline_at,
+    eligibility: opp.eligibility, requirements: opp.requirements,
+    application_email: opp.application_email,
+    application_url: opp.application_url,
+    how_to_apply: opp.how_to_apply,
+  });
+  if (genericPage.generic || genericPage.no_specific_signals) {
+    reasons.push("generic_page");
+  }
+  else if (rel.relevance_kind !== "opportunity") {
+    reasons.push("not_opportunity_relevance");
+  }
   if (warns.length) reasons.push("scam_flags_present");
   if (opp.deadline_at && Date.parse(opp.deadline_at) <= now.getTime()) {
     reasons.push("expired");
@@ -21777,6 +21897,8 @@ async function evaluateAutonomousPublish(env, {
     relevance: rel,
     warnings: warns,
     gate,
+    generic_page: genericPage.generic,
+    specific_signals: genericPage.specific_signals,
   };
 }
 
@@ -21824,6 +21946,8 @@ async function maybeAutoPublishOpportunityInner(env, opportunityId, context = {}
           reasons: decision.reasons,
           authenticity_score: decision.score,
           relevance_kind: decision.relevance.relevance_kind,
+          generic_page: decision.generic_page ?? false,
+          specific_signals: decision.specific_signals ?? [],
           warning_count: decision.warnings.length,
           source_id: source?.id ?? null,
           route: context.route ?? null,
@@ -21965,6 +22089,7 @@ const DIAGNOSTIC_LABELS = {
   apply_email_domain_mismatch: "Apply email is not on the official domain",
   authenticity_below_85: "Authenticity score below 85",
   not_opportunity_relevance: "Looks like an article, not an opportunity",
+  generic_page: "Generic careers/about page, not a specific opportunity",
   scam_flags_present: "Scam warning flags present",
   expired: "Already expired",
   incomplete: "Incomplete listing (missing summary or apply route)",
@@ -22144,6 +22269,9 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
           deadline_at: fields.deadline_at,
           application_url: fields.application_url,
           application_email: fields.application_email,
+          eligibility: fields.eligibility,
+          requirements: fields.requirements,
+          how_to_apply: fields.how_to_apply,
           source_url: candidate.source_url,
         },
         text: candidate.raw_text_excerpt,

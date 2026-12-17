@@ -691,7 +691,7 @@ import { readFileSync, statSync, existsSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":68'));
+check("health: stage 65", r.text.includes('"stage":69'));
 
 const css = (await call("/assets/app.css")).text;
 const js = (await call("/assets/app.js")).text;
@@ -760,7 +760,7 @@ check("sw: precaches static mascot only, no sprite",
   !r.text.includes("mascot-states") &&
   r.text.includes('"/assets/mascot.png"') &&
   !r.text.includes("honeybadger-logo.png") &&
-  r.text.includes('SW_CACHE_VERSION = "hb2-v68-1"'));
+  r.text.includes('SW_CACHE_VERSION = "hb2-v69-1"'));
 
 // Favicon / PWA icons unchanged (static files still referenced).
 r = await call("/manifest.webmanifest");

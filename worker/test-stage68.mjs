@@ -733,12 +733,12 @@ import { readFileSync } from "node:fs";
 const src68 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 reset();
 let r = await call("/health");
-check("health: stage 68", r.text.includes('"stage":68'));
+check("health: stage 68", r.text.includes('"stage":69'));
 check("code: dashboard POST form + auto-start claim + stage stamp",
   src68.includes("auto_start_status") &&
   src68.includes("Posting opportunities now") &&
   src68.includes("HONEYBADGER Stage ${BUILD_STAGE}") &&
-  src68.includes("hb2-v68-1") && src68.includes("const BUILD_STAGE = 68;"));
+  src68.includes("hb2-v69-1") && src68.includes("const BUILD_STAGE = 69;"));
 
 function seedSource68(overrides = {}) {
   const source = applyDefaults("hb2_sources", {
@@ -784,7 +784,7 @@ check("dashboard: Start is POST form to /admin/scraper with CSRF + action",
   r.text.includes('name="csrf_token"') &&
   !r.text.includes('<a class="button-primary" href="/admin/scraper">▶ Start HONEYBADGER</a>'));
 check("dashboard: Stage 68 stamp in admin footer (stale tab identifiable)",
-  r.text.includes("HONEYBADGER Stage 68"));
+  r.text.includes("HONEYBADGER Stage 69"));
 check("auto-start: banner shown on dashboard load with 0 published",
   r.text.includes("Posting opportunities now"));
 const auto68 = db.hb2_audit_logs.find((a) =>

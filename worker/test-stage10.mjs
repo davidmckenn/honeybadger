@@ -567,7 +567,7 @@ const referenceFor = (id) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":68'));
+check("health: stage 65", r.text.includes('"stage":69'));
 r = await call("/webhooks/email-inbound", { json: { from: "a@b.example", subject: "x", text: "y" } });
 check("inbound: 404 while secret binding unset", r.response.status === 404);
 
