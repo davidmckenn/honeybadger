@@ -737,7 +737,7 @@ const PW57 = "Synthetic-Password-57";
 const codeFrom = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 57", r.text.includes('"stage":57'));
+check("health: stage 58", r.text.includes('"stage":58'));
 for (const [tab,label] of [["signin","Applicant account"],["create","Create applicant account"],["admin","Admin account"],["forgot","Forgot password"]]) {
   r = await call(`/account-access?tab=${tab}`);
   check(`account-access tab ${tab}: tabs + plain door label`,

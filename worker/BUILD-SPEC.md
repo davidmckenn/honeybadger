@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-054
+Version: HB2-WORKER-SPEC-058
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4475,5 +4475,39 @@ applicant should create an account and sign in any time.
   token-from-email assertions converted to 6-digit code entry
   (email + code forms, code-hash formula, tampered/expired code);
   suite 7 confirm-session case likewise. Suites 2–57: 2,427 checks.
+- Gates unchanged: send cap 0, applicant-approval sending gate
+  untouched. No upload, deploy, migration or push in this stage.
+
+## Stage 58: special admin account link (2026-12-17)
+
+Founder: create a special recognisable link for admin to create
+account and sign in with email + password.
+
+- Permanent admin link **`/admin/account`**: while signed out it
+  serves the "HONEYBADGER Admin Account" page (no redirect) with
+  tabs **Admin sign in** (`?tab=signin`, default; email + password
+  form posting to `/admin/sign-in`) and **Create admin account**
+  (`?tab=create`; 6-digit code request to `/admin/forgot-password`
+  plus code-entry form to `/admin/auth/confirm`, Stage 57 flow —
+  no email links). Bookmark/install hint on the page naming
+  `/admin/account` and the Admin Account app shortcut.
+- Alias **`/admin/create-account`** serves the same page landing on
+  the create tab (`?tab=signin` switches). POST to either path is
+  405; forms post to the existing endpoints. Signed-in admins keep
+  the existing account hub at `/admin/account`; the alias shows an
+  already-signed-in notice.
+- Links added from `/admin/sign-in`, the `/account-access` Admin
+  account tab, and the signed-out admin nav ("Admin Account").
+  Applicant doors (`/sign-in`, `/register`, `/account-access`)
+  unchanged.
+- PWA manifest shortcut: **Admin Account** → `/admin/account`
+  (icon-192). Service worker never-cache already covers `/admin`.
+- BUILD_STAGE 58, SW cache hb2-v58-1. Tests: new
+  `test-stage58.mjs` (23 checks: signed-out special page + tabs,
+  alias, 405s, links from both doors, applicant unchanged,
+  manifest shortcut, full create-via-code + sign-in flow,
+  signed-in hub preserved, source scan, cap 0). Older-suite
+  updates disclosed: health/SW/BUILD_STAGE 57→58 in suites 2–57.
+  Suites 2–58: 2,450 checks.
 - Gates unchanged: send cap 0, applicant-approval sending gate
   untouched. No upload, deploy, migration or push in this stage.

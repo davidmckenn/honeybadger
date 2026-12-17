@@ -675,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 57", r.text.includes('"stage":57'));
+check("health: stage 58", r.text.includes('"stage":58'));
 
 const FOOTER_MARKERS = ["admin-footer",
   "footer-mascot", "footer-heading", "footer-tagline",
@@ -732,7 +732,7 @@ const js = (await call("/assets/app.js")).text;
 check("js: no footer references", !js.toLowerCase().includes("footer"));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v57-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v58-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

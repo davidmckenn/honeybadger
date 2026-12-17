@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 57;
+const BUILD_STAGE = 58;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1643,6 +1643,22 @@ const WEB_APP_MANIFEST = {
   // precedence for browser chrome once the app is running.
   theme_color: "#b26046",
   categories: ["productivity", "education"],
+  shortcuts: [
+    {
+      name: "Admin Account",
+      short_name: "Admin",
+      description: "Create the HONEYBADGER admin account or sign in as admin.",
+      url: "/admin/account",
+      icons: [
+        {
+          src: "/assets/icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any",
+        },
+      ],
+    },
+  ],
   icons: [
     {
       src: "/assets/icon-192.png",
@@ -1670,7 +1686,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v57-1";
+var SW_CACHE_VERSION = "hb2-v58-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -5932,6 +5948,8 @@ function accountAccessPage({ auth, tab = "signin", turnstileSiteKey = null, next
     <div class="form-actions"><button class="button-primary" type="submit">Sign in</button></div></form>`;
   else if (active === "create") body = `<h2>Create applicant account</h2><p class="lede">Create your account once, then sign in any time with email + password.</p><p><a class="button-primary" href="/register">Create account</a></p>`;
   else if (active === "admin") body = `<h2>Admin account</h2><p class="lede">Admin is a separate door from applicant. Sign in with admin email + password.</p>
+    <p><a class="button-primary" href="/admin/account">Open the special Admin Account link</a></p>
+    <p class="form-note">Bookmark <strong>/admin/account</strong> — the permanent HONEYBADGER admin account page.</p>
     <form method="post" action="/admin/sign-in" data-single-submit>
     <div class="form-field"><label class="form-label" for="aa-admin-email">Admin email address</label><input class="form-input" id="aa-admin-email" name="email" type="email" autocomplete="email" required></div>
     ${passwordField({id:"aa-admin-password",label:"Admin password",autocomplete:"current-password"})}
@@ -10529,6 +10547,7 @@ function adminLayout({
   <nav aria-label="Admin">
     <p class="nav-section-label">ADMIN</p>
     <ul class="nav-list">
+      ${navLink("/admin/account", "Admin Account", activePath)}
       ${navLink("/admin/sign-in", "Admin sign in", activePath)}
     </ul>
   </nav>`;
@@ -10918,6 +10937,9 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
       </div>
       <p class="form-note">First time, or forgot the admin password?
         <a href="/admin/forgot-password">Forgot password? Get a 6-digit code</a>.</p>
+      <p class="form-note">Permanent admin link:
+        <a href="/admin/account">HONEYBADGER Admin Account</a> — bookmark
+        <strong>/admin/account</strong> to create the admin account or sign in.</p>
     </form>
   `;
   return adminHtmlResponse(
@@ -10929,6 +10951,95 @@ function adminSignInPage({ admin, errors = [], turnstileSiteKey = null, email = 
       turnstileSiteKey,
     }),
     errors.length ? 400 : 200,
+    turnstileSiteKey
+      ? { "Content-Security-Policy": turnstileContentSecurityPolicy() }
+      : {},
+  );
+}
+
+// Stage 58: recognisable permanent admin account link. /admin/account
+// serves this page while signed out (the signed-in admin account hub
+// keeps the same path once authenticated); /admin/create-account is
+// an alias landing on the create tab. Create uses the Stage 57
+// 6-digit code flow — no email links anywhere.
+function adminAccountAccessPage({ admin, tab = "signin", turnstileSiteKey = null }) {
+  const active = tab === "create" ? "create" : "signin";
+  const already = admin
+    ? `<div class="notice"><p>You are already signed in as admin.
+        <a href="/admin">Go to the admin overview</a> or open your
+        <a href="/admin/account">admin account hub</a>.</p></div>`
+    : "";
+  const tabs = `
+    <p>
+      <a class="button-${active === "signin" ? "primary" : "secondary"}"
+        href="/admin/account?tab=signin">Admin sign in</a>
+      <a class="button-${active === "create" ? "primary" : "secondary"}"
+        href="/admin/account?tab=create">Create admin account</a>
+    </p>`;
+  const signInBody = `
+    <h2>Admin sign in</h2>
+    <p class="lede">Sign in any time with the admin email address and password.</p>
+    <form method="post" action="/admin/sign-in" data-single-submit>
+      <div class="form-field">
+        <label class="form-label" for="admin-account-email">Admin email address</label>
+        <input class="form-input" id="admin-account-email" name="email"
+          type="email" autocomplete="email" maxlength="254" required>
+      </div>
+      ${passwordField({
+        id: "admin-account-password",
+        label: "Admin password",
+        autocomplete: "current-password",
+      })}
+      ${turnstileWidget(turnstileSiteKey)}
+      <div class="form-actions">
+        <button class="button-primary" type="submit">Admin sign in</button>
+      </div>
+      <p class="form-note">No admin password yet, or forgot it?
+        <a href="/admin/create-account">Create admin account</a> with a 6-digit code.</p>
+    </form>`;
+  const createBody = `
+    <h2>Create admin account</h2>
+    <p class="lede">First time here? Email yourself a 6-digit code, type it
+      below with the admin email, and create your admin password. No link
+      to click — after this you sign in any time with email + password.</p>
+    <form method="post" action="/admin/forgot-password" data-single-submit>
+      <div class="form-field">
+        <label class="form-label" for="admin-create-code-email">Admin email address</label>
+        <input class="form-input" id="admin-create-code-email" name="email"
+          type="email" autocomplete="email" maxlength="254" required>
+      </div>
+      ${turnstileWidget(turnstileSiteKey)}
+      <div class="form-actions">
+        <button class="button-secondary" type="submit">Email me a 6-digit code</button>
+      </div>
+    </form>
+    ${codeEntryForm("/admin/auth/confirm", "admin")}
+    <p class="form-note">Already created the admin account?
+      <a href="/admin/account?tab=signin">Admin sign in</a>.</p>`;
+  const content = `
+    <h1>HONEYBADGER Admin Account</h1>
+    <p class="lede">The permanent admin door — separate from the applicant
+      account. Create the admin account once, then sign in any time with
+      admin email + password.</p>
+    ${already}
+    ${tabs}
+    ${active === "create" ? createBody : signInBody}
+    <div class="notice">
+      <p><strong>Bookmark this page:</strong> <strong>/admin/account</strong>
+        is the recognisable HONEYBADGER admin account link. Save it in your
+        browser bookmarks, or install HONEYBADGER and use the
+        <strong>Admin Account</strong> app shortcut to come straight here.</p>
+    </div>
+  `;
+  return adminHtmlResponse(
+    adminLayout({
+      title: "Admin Account",
+      activePath: "/admin/account",
+      content,
+      admin,
+      turnstileSiteKey,
+    }),
+    200,
     turnstileSiteKey
       ? { "Content-Security-Policy": turnstileContentSecurityPolicy() }
       : {},
@@ -17848,6 +17959,24 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
   const turnstileSiteKey = env.TURNSTILE_SITE_KEY
     ? String(env.TURNSTILE_SITE_KEY)
     : null;
+  if (path === "/admin/account" && !admin) {
+    // Stage 58 special admin link (signed-out). Signed-in admins fall
+    // through to the account hub route below.
+    if (!isRead) return adminMethodNotAllowed(admin);
+    return adminAccountAccessPage({
+      admin,
+      tab: url.searchParams.get("tab") ?? "signin",
+      turnstileSiteKey,
+    });
+  }
+  if (path === "/admin/create-account") {
+    if (!isRead) return adminMethodNotAllowed(admin);
+    return adminAccountAccessPage({
+      admin,
+      tab: url.searchParams.get("tab") ?? "create",
+      turnstileSiteKey,
+    });
+  }
   if (path === "/admin/sign-in") {
     if (isRead) return adminSignInPage({ admin, turnstileSiteKey });
     if (method === "POST") {
