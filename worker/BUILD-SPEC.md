@@ -4367,3 +4367,37 @@ reset a forgotten one; it never signs anyone in by itself.
 - Gates unchanged: send cap 0, applicant-approval sending gate
   untouched, agents still have no publish/send tool. No upload,
   deploy, migration or push in this stage.
+
+## Stage 55: agency-agents specialist personas (2026-12-17)
+
+- Native adaptation of agency-agents persona patterns (MIT,
+  AgentLand Contributors; plain-read only, nothing installed or
+  executed, no persona files copied verbatim;
+  `THIRD_PARTY_NOTICES.md` updated). `SPECIALIST_PERSONAS`
+  registry: 14 selected specialists (Recruitment Specialist,
+  Resume Tailor, Grant Writer, Study Abroad Advisor, Research
+  Synthesist, ATS Validator Architect, Search Relevance Engineer,
+  Threat Intelligence Analyst, Reality Checker, Analytics
+  Reporter, Data Privacy Officer, Support Responder, HR
+  Onboarding Specialist, Content Creator), each with division,
+  mission, workflow checklist, deliverable, success metric and
+  mapped HB agent(s).
+- `specialistPrompt(agent)` injects up to three mapped persona
+  checklists into AI system prompts: drafter (resume/grant/study),
+  extractor incl. research extraction + rewrites
+  (recruitment/research/content), follow-up (support/HR).
+  Deterministic matcher returns its specialist ids; research
+  verifier audit records its specialists. Personas add expertise
+  only — no tools, no personality gimmicks overriding gates;
+  publish/send tool absence, caps and kill switch unchanged.
+- Admin `/admin/agents` shows the Specialist personas table
+  (name, deliverable, success metric, division, mission, mapped
+  agents) above the catalog.
+- BUILD_STAGE 55, SW cache hb2-v55-1. Tests: new
+  `test-stage55.mjs` (registry shape/mapping, prompt injection
+  captured in drafter + extractor calls, admin page, attribution,
+  gates). Older-suite updates disclosed: health/SW/BUILD_STAGE
+  54→55 in suites 2–54.
+- Gates unchanged: send cap 0, applicant-approval sending gate
+  untouched, agents still have no publish/send tool. No upload,
+  deploy, migration or push in this stage.
