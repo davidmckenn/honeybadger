@@ -667,7 +667,7 @@ check(
       "#token=",
     ) &&
     sentEmails[sentEmails.length - 1].textContent.includes(
-      "expires in 10 minutes and can be used once",
+      "expires in 30 minutes and can be used once",
     ),
 );
 const validToken = lastEmailToken();
@@ -691,7 +691,7 @@ r = await call(env, "/admin/auth/confirm", {
 check(
   "admin confirm: tampered token rejected, no session, real link unburned",
   r.response.status === 400 &&
-    r.text.includes("not valid") &&
+    r.text.includes("That code is wrong") &&
     db.hb2_admin_sessions.length === 0 &&
     db.hb2_admin_login_tokens.every((row) => row.consumed_at === null),
 );
@@ -747,12 +747,12 @@ r = await call(env, "/admin/auth/confirm", {
 check(
   "admin confirm: reused link rejected, no second session",
   r.response.status === 400 &&
-    r.text.includes("not valid") &&
+    r.text.includes("expired or was already used") &&
     db.hb2_admin_sessions.length === 1,
 );
 
-// Reissue invalidates the older link; only the newest can work, and
-// only digests are stored.
+// Stage 62: reissue keeps the older code valid for 30 minutes;
+// only digests are stored. Mismatched passwords do not burn it.
 await call(env, "/admin/forgot-password", {
   headers: IP(41),
   form: { email: ADMIN_EMAIL },
@@ -765,15 +765,16 @@ await call(env, "/admin/forgot-password", {
 const newestToken = lastEmailToken();
 r = await call(env, "/admin/auth/confirm", {
   headers: IP(43),
-  form: { email: ADMIN_EMAIL, code: olderToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53" },
+  form: { email: ADMIN_EMAIL, code: olderToken, password: "Synthetic-Admin-Password-53", confirm_password: "Synthetic-Admin-Password-53x" },
 });
 check(
-  "admin confirm: older link invalidated by newer request, digests only stored",
+  "admin confirm: older code stays valid after reissue, digests only stored",
   r.response.status === 400 &&
     db.hb2_admin_sessions.length === 1 &&
-    db.hb2_admin_login_tokens.some(
-      (row) => row.invalidated_at !== null && row.consumed_at === null,
-    ) &&
+    db.hb2_admin_login_tokens
+      .filter((row) => row.email_normalized === ADMIN_EMAIL)
+      .slice(-2)
+      .every((row) => row.invalidated_at === null && row.consumed_at === null) &&
     db.hb2_admin_login_tokens.every((row) => /^[0-9a-f]{64}$/.test(row.token_hash)),
 );
 
@@ -1362,7 +1363,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 61", r.text.includes('"stage":61'));
+check("health: stage 62", r.text.includes('"stage":62'));
 
 // ---------------------------------------------------------------------------
 

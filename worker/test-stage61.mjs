@@ -737,7 +737,7 @@ const PW61 = "Synthetic-Password-61";
 const codeFrom61 = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 61", r.text.includes('"stage":61'));
+check("health: stage 62", r.text.includes('"stage":62'));
 for (const [path, sendAction] of [
   ["/admin", "/admin/forgot-password"],
   ["/admin/account?tab=create", "/admin/forgot-password"],
@@ -809,9 +809,9 @@ check("app.js: resend countdown + submitter disable",
   r.text.includes("event.submitter"));
 import { readFileSync } from "node:fs";
 const src61 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
-check("source: stage 61, small inline style shared with Show, no big button",
-  src61.includes("const BUILD_STAGE = 61;") &&
-  src61.includes('SW_CACHE_VERSION = "hb2-v61-1"') &&
+check("source: stage 62, small inline style shared with Show, no big button",
+  src61.includes("const BUILD_STAGE = 62;") &&
+  src61.includes('SW_CACHE_VERSION = "hb2-v62-1"') &&
   src61.includes(".password-toggle, .send-code-inline") &&
   src61.includes(".password-row, .code-row") &&
   !src61.includes("min-height: 64px") &&

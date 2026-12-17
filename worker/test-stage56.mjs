@@ -717,7 +717,7 @@ const capValue = () =>
 // --- Stage 56: admin ads ---------------------------------------------------
 reset();
 let r = await call("/health");
-check("health: stage 61", r.text.includes('"stage":61'));
+check("health: stage 62", r.text.includes('"stage":62'));
 
 const admin = await seedAdmin();
 r = await call("/admin/ads", { headers: admin.headers });

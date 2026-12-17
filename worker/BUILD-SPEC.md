@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-061
+Version: HB2-WORKER-SPEC-062
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4586,3 +4586,36 @@ Founder correction: the button should be at the end of the
   send/resend label and formaction assertions updated to the
   small inline button. Gates unchanged: send cap 0. No upload,
   deploy, migration or push in this stage.
+
+## Stage 62 — friendlier admin code
+
+Founder codes kept failing: resending killed the code he was about
+to type, and every failure looked the same.
+
+- Password codes (admin + applicant) now last **30 minutes**
+  (`PASSWORD_CODE_TTL_SECONDS`, explicit `expires_at` on insert, so
+  no migration). Requesting a new code **does not invalidate**
+  earlier codes; each stays valid until its own expiry. One
+  successful password set invalidates all other outstanding codes
+  for that account.
+- Plain error reasons on the retry form: **wrong code** vs
+  **expired or already used** vs missing/short code vs rate
+  limited; weak-password and password-mismatch messages already
+  plain and never burn the code. Classification looks up the code
+  digest row after a failed consume; audit records the reason.
+- Code input: `inputmode="numeric"`,
+  `autocomplete="one-time-code"`, spaces allowed in the field and
+  stripped server-side (trim/internal spaces/hyphens), so
+  `123 456` works.
+- Email/page/privacy copy updated 10 → 30 minutes.
+- BUILD_STAGE 62, SW cache hb2-v62-1. Tests: new
+  `test-stage62.mjs` (16 checks: 30-minute expiry, earlier code
+  works after resend for admin + applicant, spaces trimmed,
+  wrong/expired/missing/mismatch/weak reasons, other codes
+  invalidated after success, cap 0). Older-suite updates
+  disclosed: health/SW/BUILD_STAGE 61→62 in suites 2-61;
+  Stage 5 older-code invalidation assertion now expects the older
+  code to stay valid, tampered/reused assertions expect the new
+  plain reasons; Stage 5/60 10-minute copy assertions now 30.
+  Gates unchanged: send cap 0. No upload, deploy, migration or
+  push in this stage.

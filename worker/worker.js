@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 61;
+const BUILD_STAGE = 62;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1708,7 +1708,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v61-1";
+var SW_CACHE_VERSION = "hb2-v62-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -4981,6 +4981,40 @@ const PASSWORD_MAX_LENGTH = 256;
 const PASSWORD_PBKDF2_ITERATIONS = 210000;
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_HASH_BYTES = 32;
+// Stage 62: friendlier codes — valid 30 minutes, and requesting a
+// new code does not kill earlier codes still inside their window.
+const PASSWORD_CODE_TTL_SECONDS = 30 * 60;
+function normalizePasswordCode(value) {
+  return String(value ?? "").replace(/[\s-]+/g, "");
+}
+function passwordCodeErrorMessage(reason) {
+  if (reason === "expired_or_used") {
+    return "That code has expired or was already used. Codes last 30 minutes. Tap Send code to get a fresh code, then type it here.";
+  }
+  if (reason === "missing_code") {
+    return "Type the 6-digit code from your email. Spaces are okay — for example 123 456.";
+  }
+  if (reason === "rate_limited") {
+    return "Too many tries. Wait a few minutes, then tap Send code and try the newest code.";
+  }
+  return "That code is wrong. Check the 6 digits in your email and type them again. Earlier codes still work for 30 minutes.";
+}
+async function passwordCodeFailureReason(env, table, tokenHash) {
+  try {
+    const rows = await sbSelect(env, table, new URLSearchParams({
+      select: "expires_at,consumed_at,invalidated_at",
+      token_hash: `eq.${tokenHash}`,
+      limit: "1",
+    }));
+    const row = Array.isArray(rows) && rows.length ? rows[0] : null;
+    if (!row) return "wrong_code";
+    if (row.consumed_at || row.invalidated_at ||
+        !(Date.parse(row.expires_at) > Date.now())) {
+      return "expired_or_used";
+    }
+    return "wrong_code";
+  } catch { return "wrong_code"; }
+}
 
 function passwordPolicyErrors(password, confirmPassword) {
   const errors = [];
@@ -5719,7 +5753,9 @@ async function loadAuth(request, env, ctx) {
 //
 // Existing accounts set their first password, and anyone who forgets
 // it resets it, by typing a 6-digit code from email on the account
-// page. Only the code digest is stored; older codes are invalidated.
+// page. Only the code digest is stored. Stage 62: codes last 30
+// minutes and older codes stay valid until their own expiry, so
+// resending never kills a code the founder is about to type.
 // ---------------------------------------------------------------------------
 
 function sixDigitCode() {
@@ -5733,23 +5769,15 @@ async function passwordCodeHash(scope, identity, code) {
 async function issueSetPasswordLink(env, url, applicant, hashes, nextPath = null) {
   const rawToken = sixDigitCode();
   const tokenHash = await passwordCodeHash("applicant", applicant.id, rawToken);
-  const nowIso = new Date().toISOString();
 
-  await sbUpdate(
-    env,
-    "hb2_login_tokens",
-    new URLSearchParams({
-      applicant_id: `eq.${applicant.id}`,
-      consumed_at: "is.null",
-      invalidated_at: "is.null",
-    }),
-    { invalidated_at: nowIso },
-  );
   await sbInsert(env, "hb2_login_tokens", [
     {
       applicant_id: applicant.id,
       token_hash: tokenHash,
       purpose: "set_password",
+      expires_at: new Date(
+        Date.now() + PASSWORD_CODE_TTL_SECONDS * 1000,
+      ).toISOString(),
       requested_ip_hash: hashes.ipHash,
     },
   ]);
@@ -5759,13 +5787,13 @@ async function issueSetPasswordLink(env, url, applicant, hashes, nextPath = null
     "Your HONEYBADGER password code is:",
     "", rawToken, "",
     "Type this 6-digit code on the HONEYBADGER account page to set",
-    "your password. The code expires in 10 minutes and can be used once.",
+    "your password. The code expires in 30 minutes and can be used once.",
     "If you did not request it, ignore this email; your password stays unchanged.",
     "", "HONEYBADGER",
   ].join("\n");
   const html = emailHtml({
     paragraphs: ["Hello,", `Your HONEYBADGER password code is: ${rawToken}`],
-    after: ["Type this 6-digit code on the HONEYBADGER account page. It expires in 10 minutes and can be used once. If you did not request it, ignore this email.", "HONEYBADGER"],
+    after: ["Type this 6-digit code on the HONEYBADGER account page. It expires in 30 minutes and can be used once. If you did not request it, ignore this email.", "HONEYBADGER"],
   });
 
   try {
@@ -5982,7 +6010,7 @@ function signInPage({ auth, errors = [], turnstileSiteKey = null, next = null, e
 function codeSentNotice() {
   return `<div class="code-sent-notice" role="status">
       <p>Code sent to your email. Check your inbox and spam folder.
-        The code expires in 10 minutes.</p>
+        The code expires in 30 minutes.</p>
     </div>`;
 }
 
@@ -6018,7 +6046,7 @@ function forgotPasswordPage({ auth, errors = [], turnstileSiteKey = null, next =
     <h1>Forgot password? Get a 6-digit code</h1>
     <p class="lede">Enter your email address and we will send you a
       6-digit code to set a new password. The code expires in
-      10 minutes.</p>
+      30 minutes.</p>
     ${formErrorBlock(errors)}
     ${codeEntryForm("/auth/confirm", "applicant", "", { next: safeNext, turnstileSiteKey })}
     <p class="form-note">Remember your password?
@@ -6048,7 +6076,7 @@ function checkEmailPage(auth, email = "", next = null) {
     ${codeSentNotice()}
     <p class="lede">If that email address can be used with HONEYBADGER, we
       have sent it a 6-digit code to set a new password. The code expires in
-      10 minutes and can be used once.</p>
+      30 minutes and can be used once.</p>
     <p class="form-note">Type the code below with your email and new password.</p>
     ${codeEntryForm("/auth/confirm", "applicant", email, { next, resend: true })}
     <p class="form-note">Did not get the code? Use the small
@@ -6070,7 +6098,7 @@ function codeEntryForm(action, door, email = "", { next = null, resend = false, 
       <input class="form-input" id="${door}-code-email" name="email" type="email" autocomplete="email" maxlength="254" required value="${escapeHtml(email)}"></div>
       <div class="form-field"><label class="form-label" for="${door}-code">6-digit code from your email</label>
       <div class="code-row">
-        <input class="form-input" id="${door}-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+        <input class="form-input" id="${door}-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,11}" maxlength="11" title="6 digits; spaces are okay" required>
         <button class="send-code-inline" type="submit" formaction="${sendAction}" formnovalidate
           data-send-code-button${resend ? ' data-resend-countdown="60"' : ""}>${resend ? "Resend code" : "Send code"}</button>
       </div></div>
@@ -6090,14 +6118,17 @@ function confirmPage(auth, { errors = [], token = "", next = null, email = "" } 
   return htmlResponse(layout({ title: "Set your password", activePath: "/sign-in", content, auth }), errors.length ? 400 : 200);
 }
 
-// Expired, used, invalidated and unknown tokens are indistinguishable here.
-function confirmFailedPage(auth, status = 400) {
+// Stage 62: plain reason — wrong code vs expired/used vs format.
+function confirmFailedPage(auth, status = 400, reason = "wrong_code", email = "", next = null) {
   const content = `
-    <h1>This code is not valid</h1>
-    <p class="lede">Set-password links expire after 10 minutes and can be
-      used once. Request a new code and try again, or sign in with your
-      email address and password.</p>
-    <p><a class="button-primary" href="/forgot-password">Request a new code</a></p>
+    <h1>That code did not work</h1>
+    ${formErrorBlock([passwordCodeErrorMessage(reason)])}
+    <p class="lede">Codes last 30 minutes and earlier codes still work
+      until they expire. Type the code below, or tap the small
+      <strong>Send code</strong> button at the end of the code field.</p>
+    ${codeEntryForm("/auth/confirm", "applicant", email, { next })}
+    <p class="form-note">Already have a password?
+      <a href="/sign-in">Sign in</a>.</p>
   `;
 
   return htmlResponse(
@@ -7051,7 +7082,7 @@ async function handleForgotPasswordRequest(request, env, url, auth) {
 async function handleConfirm(request, env, url, auth) {
   if (!originAllowed(request, url)) return confirmFailedPage(auth, 403);
   const form = await readForm(request);
-  const rawToken = form ? String(form.get("code") ?? form.get("token") ?? "").trim() : "";
+  const rawToken = form ? normalizePasswordCode(form.get("code") ?? form.get("token") ?? "") : "";
   const codeEmail = form ? normalizeEmail(form.get("email")) : "";
   const next = form ? validNextPath(form.get("next")) : null;
   const ipHash = await identifierHash(env, clientIp(request)).catch(() => null);
@@ -7070,7 +7101,7 @@ async function handleConfirm(request, env, url, auth) {
       ipHash,
       details: { reason: "missing_code" },
     });
-    return confirmFailedPage(auth);
+    return confirmFailedPage(auth, 400, "missing_code", codeEmail, next);
   }
 
   if (ipHash && (await rateLimitExceeded(env, "confirm_ip", ipHash))) {
@@ -7079,7 +7110,7 @@ async function handleConfirm(request, env, url, auth) {
       ipHash,
       details: { reason: "rate_limited" },
     });
-    return confirmFailedPage(auth);
+    return confirmFailedPage(auth, 400, "rate_limited", codeEmail, next);
   }
 
   const codeApplicant = await findApplicantByEmail(env, codeEmail).catch(() => null);
@@ -7091,7 +7122,7 @@ async function handleConfirm(request, env, url, auth) {
     });
   } catch (error) {
     console.error("token consume failed", error && error.status);
-    return confirmFailedPage(auth);
+    return confirmFailedPage(auth, 400, "wrong_code", codeEmail, next);
   }
 
   if (
@@ -7100,12 +7131,13 @@ async function handleConfirm(request, env, url, auth) {
       applicantId,
     )
   ) {
+    const reason = await passwordCodeFailureReason(env, "hb2_login_tokens", tokenHash);
     await audit(env, {
       action: "password_set_failed",
       ipHash,
-      details: { reason: "invalid_or_expired" },
+      details: { reason },
     });
-    return confirmFailedPage(auth);
+    return confirmFailedPage(auth, 400, reason, codeEmail, next);
   }
 
   const applicant = await findApplicantById(env, applicantId).catch(() => null);
@@ -7115,7 +7147,7 @@ async function handleConfirm(request, env, url, auth) {
       ipHash,
       details: { reason: "account_unavailable" },
     });
-    return confirmFailedPage(auth);
+    return confirmFailedPage(auth, 400, "wrong_code", codeEmail, next);
   }
 
   try {
@@ -7126,6 +7158,11 @@ async function handleConfirm(request, env, url, auth) {
       new URLSearchParams({ id: `eq.${applicant.id}` }),
       { ...credentials, updated_at: new Date().toISOString() },
     );
+    // Stage 62: one successful code ends all other outstanding codes.
+    await sbUpdate(env, "hb2_login_tokens", new URLSearchParams({
+      applicant_id: `eq.${applicant.id}`,
+      consumed_at: "is.null", invalidated_at: "is.null",
+    }), { invalidated_at: new Date().toISOString() }).catch(() => {});
     // A reset must end sessions an attacker may hold.
     await sbUpdate(
       env,
@@ -7138,7 +7175,7 @@ async function handleConfirm(request, env, url, auth) {
     );
   } catch (error) {
     console.error("password set failed", error && error.status);
-    return confirmFailedPage(auth);
+    return confirmFailedPage(auth, 400, "wrong_code", codeEmail, next);
   }
 
   let rawSession;
@@ -10418,7 +10455,7 @@ const ADMIN_SESSION_COOKIE = "hb_admin_session";
 // with sliding renewal on activity, matching applicant sessions.
 const ADMIN_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const ADMIN_SESSION_RENEW_AFTER_SECONDS = 24 * 60 * 60;
-const ADMIN_LINK_TTL_SECONDS = 10 * 60;
+const ADMIN_LINK_TTL_SECONDS = PASSWORD_CODE_TTL_SECONDS;
 const ADMIN_PAGE_SIZE = 50;
 const ADMIN_COUNT_LIMIT = 5000;
 const ADMIN_REWRITE_DAILY_LIMIT = 100;
@@ -10729,7 +10766,7 @@ function adminCsrfField(admin) {
 // the first admin password or reset a forgotten one.
 // ---------------------------------------------------------------------------
 
-// Issue an admin set-password token: invalidate older unused codes,
+// Issue an admin set-password token: older codes stay valid 30 min,
 // store only the new token's digest, return the raw token for the
 // email fragment. Database failures throw to the caller, which
 // audits and still answers with the generic page.
@@ -10738,16 +10775,6 @@ async function issueAdminSetPasswordToken(env, adminRow, ipHash) {
   const tokenHash = await passwordCodeHash("admin", adminRow.email_normalized, rawToken);
   const now = new Date();
 
-  await sbUpdate(
-    env,
-    "hb2_admin_login_tokens",
-    new URLSearchParams({
-      email_normalized: `eq.${adminRow.email_normalized}`,
-      consumed_at: "is.null",
-      invalidated_at: "is.null",
-    }),
-    { invalidated_at: now.toISOString() },
-  );
   await sbInsert(env, "hb2_admin_login_tokens", [
     {
       email_normalized: adminRow.email_normalized,
@@ -11086,7 +11113,7 @@ function adminForgotPasswordPage({ admin, errors = [], turnstileSiteKey = null }
     <h1>Create or reset admin password</h1>
     <p class="lede">Enter the admin email address and we will send a
       6-digit code to set a new password. The code expires in
-      10 minutes.</p>
+      30 minutes.</p>
     ${formErrorBlock(errors)}
     ${codeEntryForm("/admin/auth/confirm", "admin", "", { turnstileSiteKey })}
     <p class="form-note">Remember the password?
@@ -11116,7 +11143,7 @@ function adminCheckEmailPage(admin, email = "") {
     ${codeSentNotice()}
     <p class="lede">If that email address is an active HONEYBADGER admin,
       we have sent it a 6-digit code to set a new password. The code expires
-      in 10 minutes.</p>
+      in 30 minutes.</p>
     <p class="form-note">Type the code below with the admin email and new password.</p>
     ${codeEntryForm("/admin/auth/confirm", "admin", email, { resend: true })}
     <p class="form-note">Did not get the code? Use the small
@@ -11288,8 +11315,8 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
       );
       try {
         const token = await issueAdminSetPasswordToken(env, adminRow, ipHash);
-        const text = ["Hello,", "", "Your HONEYBADGER admin password code is:", "", token, "", "Type this 6-digit code on the HONEYBADGER account page (Admin account tab) to create or reset the admin password. The code expires in 10 minutes and can be used once.", "If you did not request it, ignore this email.", "", "HONEYBADGER"].join("\n");
-        const html = emailHtml({ paragraphs: ["Hello,", `Your HONEYBADGER admin password code is: ${token}`], after: ["Type this 6-digit code on the HONEYBADGER account page, Admin account tab. It expires in 10 minutes and can be used once.", "HONEYBADGER"] });
+        const text = ["Hello,", "", "Your HONEYBADGER admin password code is:", "", token, "", "Type this 6-digit code on the HONEYBADGER account page (Admin account tab) to create or reset the admin password. The code expires in 30 minutes and can be used once.", "If you did not request it, ignore this email.", "", "HONEYBADGER"].join("\n");
+        const html = emailHtml({ paragraphs: ["Hello,", `Your HONEYBADGER admin password code is: ${token}`], after: ["Type this 6-digit code on the HONEYBADGER account page, Admin account tab. It expires in 30 minutes and can be used once.", "HONEYBADGER"] });
         await sendEmail(env, {
           to: adminRow.email_normalized,
           subject: "Set your HONEYBADGER admin password",
@@ -11350,15 +11377,17 @@ function adminConfirmPage(admin, { errors = [], token = "", email = "" } = {}) {
   return adminHtmlResponse(adminLayout({ title: "Create admin password", activePath: "/admin/sign-in", content, admin }), errors.length ? 400 : 200);
 }
 
-// Expired, used, superseded, inactive-admin and unknown tokens are
-// indistinguishable here.
-function adminConfirmFailedPage(admin, status = 400) {
+// Stage 62: plain reason — wrong code vs expired/used vs format.
+function adminConfirmFailedPage(admin, status = 400, reason = "wrong_code", email = "") {
   const content = `
-    <h1>This code is not valid</h1>
-    <p class="lede">Admin codes expire after 10 minutes.
-      Request a new code and try again, or sign in with your email
-      address and password.</p>
-    <p><a class="button-primary" href="/admin/forgot-password">Request a new code</a></p>
+    <h1>That admin code did not work</h1>
+    ${formErrorBlock([passwordCodeErrorMessage(reason)])}
+    <p class="lede">Admin codes last 30 minutes and earlier codes still
+      work until they expire. Type the code below, or tap the small
+      <strong>Send code</strong> button at the end of the code field.</p>
+    ${codeEntryForm("/admin/auth/confirm", "admin", email)}
+    <p class="form-note">Already have an admin password?
+      <a href="/admin">Admin sign in</a>.</p>
   `;
   return adminHtmlResponse(
     adminLayout({
@@ -11379,7 +11408,7 @@ async function handleAdminConfirm(request, env, url, admin) {
     return adminConfirmFailedPage(admin, 403);
   }
   const form = await readForm(request);
-  const rawToken = form ? String(form.get("code") ?? form.get("token") ?? "").trim() : "";
+  const rawToken = form ? normalizePasswordCode(form.get("code") ?? form.get("token") ?? "") : "";
   const codeEmail = form ? normalizeEmail(form.get("email")) : "";
   const ipHash = await identifierHash(env, clientIp(request)).catch(
     () => null,
@@ -11400,7 +11429,9 @@ async function handleAdminConfirm(request, env, url, admin) {
       ipHash,
       details: { reason },
     });
-    return adminConfirmFailedPage(admin);
+    return adminConfirmFailedPage(admin, 400,
+      ["missing_code", "rate_limited", "expired_or_used"].includes(reason) ? reason : "wrong_code",
+      codeEmail);
   };
 
   if (!/^\d{6}$/.test(rawToken) || !validEmail(codeEmail)) return fail("missing_code");
@@ -11409,7 +11440,10 @@ async function handleAdminConfirm(request, env, url, admin) {
   }
 
   const email = await verifyAdminSetPasswordToken(env, rawToken, codeEmail);
-  if (!email) return fail("invalid_or_expired");
+  if (!email) {
+    const hash = await passwordCodeHash("admin", codeEmail, rawToken);
+    return fail(await passwordCodeFailureReason(env, "hb2_admin_login_tokens", hash));
+  }
 
   let adminRow = null;
   try {
@@ -11429,6 +11463,10 @@ async function handleAdminConfirm(request, env, url, admin) {
       new URLSearchParams({ id: `eq.${adminRow.id}` }),
       { ...credentials, updated_at: new Date().toISOString() },
     );
+    await sbUpdate(env, "hb2_admin_login_tokens", new URLSearchParams({
+      email_normalized: `eq.${email}`,
+      consumed_at: "is.null", invalidated_at: "is.null",
+    }), { invalidated_at: new Date().toISOString() }).catch(() => {});
     await sbUpdate(
       env,
       "hb2_admin_sessions",
@@ -25873,7 +25911,7 @@ const INFO_PAGES = {
     <p>You sign in with your email address and a password you choose.
       We never store your password itself — only a salted, one-way
       hash of it. A one-time 6-digit code emailed to you is used only to set your first
-      password or reset a forgotten one; it expires after 10 minutes
+      password or reset a forgotten one; it expires after 30 minutes
       and can be used once. Sessions are likewise stored only as
       hashes, never as usable tokens.</p>
     <h2 class="section-heading">How we use your information</h2>
