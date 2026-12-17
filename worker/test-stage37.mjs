@@ -678,7 +678,7 @@ import { readFileSync } from "node:fs";
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":69'));
+check("health: stage 65", r.text.includes('"stage":70'));
 
 r = await call("/");
 const drawerAt = r.text.indexOf('class="drawer-header"');
@@ -795,11 +795,11 @@ check("i18n dictionary: 19 languages, 35 keys each, Krio headline", parity);
 const workerSource = readFileSync(
   new URL("./worker.js", import.meta.url), "utf8");
 check("source: BUILD_STAGE 42, no GitHub link in shipped markup",
-  workerSource.includes("const BUILD_STAGE = 69;") &&
+  workerSource.includes("const BUILD_STAGE = 70;") &&
   !/href="https:\/\/github\.com/.test(workerSource));
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v39", sw.includes('SW_CACHE_VERSION = "hb2-v69-1"'));
+check("sw: cache v39", sw.includes('SW_CACHE_VERSION = "hb2-v70-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

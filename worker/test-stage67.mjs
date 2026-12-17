@@ -733,12 +733,12 @@ import { readFileSync } from "node:fs";
 const src67 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 reset();
 let r = await call("/health");
-check("health: stage 67", r.text.includes('"stage":69'));
+check("health: stage 67", r.text.includes('"stage":70'));
 check("code: batched Start + derived fallbacks + link ranking + evidence repair",
   src67.includes("START_BATCH_SIZE") && src67.includes("excludeSourceIds") &&
   src67.includes("/sitemap.xml") && src67.includes("rankOpportunityLinks") &&
   src67.includes("evidence_repaired") && src67.includes("per_source") &&
-  src67.includes("hb2-v69-1"));
+  src67.includes("hb2-v70-1"));
 
 function seedSource67(overrides = {}) {
   const source = applyDefaults("hb2_sources", {

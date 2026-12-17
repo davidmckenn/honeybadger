@@ -740,7 +740,7 @@ const noCodeField63 = (text) =>
   !text.includes("6-digit code from your email");
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":69'));
+check("health: stage 65", r.text.includes('"stage":70'));
 // Create page: email + password + repeat only.
 r = await call("/admin/create-account");
 check("create page: email+password+repeat, no code field",
@@ -831,8 +831,8 @@ check("applicant sign in any time", r.response.status === 303);
 import { readFileSync } from "node:fs";
 const src63 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 64, direct create handler, conditional claim",
-  src63.includes("const BUILD_STAGE = 69;") &&
-  src63.includes('SW_CACHE_VERSION = "hb2-v69-1"') &&
+  src63.includes("const BUILD_STAGE = 70;") &&
+  src63.includes('SW_CACHE_VERSION = "hb2-v70-1"') &&
   src63.includes("handleAdminCreateAccount") &&
   src63.includes('password_hash: "is.null"') &&
   src63.includes("admin_create_email"));

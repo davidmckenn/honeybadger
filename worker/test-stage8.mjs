@@ -771,9 +771,9 @@ async function main() {
   check("rss: deadline + email evidenced and stored",
     nurse.deadline_at.startsWith(deadlineIso) &&
       nurse.application_email === "nurse@health.example.org");
-  check("rss: raw excerpt hashed and discarded",
+  check("rss: exact summary stored, excerpt hash kept (Stage 70)",
     /^[0-9a-f]{64}$/.test(nurse.source_content_hash) &&
-      !JSON.stringify(nurse).includes("RAWSECRET"));
+      nurse.rewritten_summary.includes("RAWSECRET"));
   check("rss: counts fetched/candidates/duplicate/invalid",
     source.config.last_run_counts.fetched === 4 &&
       source.config.last_run_counts.candidates === 2 &&
@@ -1023,9 +1023,9 @@ async function main() {
   check("ai validation: http application_url rejected",
     byTitle("Http Url")?.application_url === null &&
       byTitle("Http Url")?.application_email === "d@health.example.org");
-  check("ai validation: copied summary replaced by plain fallback (Stage 51)",
+  check("ai validation: exact copied summary retained (Stage 70)",
     Boolean(byTitle("Copied Summary")?.rewritten_summary) &&
-      !byTitle("Copied Summary").rewritten_summary.includes("exact sentence was copied") &&
+      byTitle("Copied Summary").rewritten_summary.includes("exact sentence was copied") &&
       byTitle("Copied Summary")?.status === "draft");
 
   // Auto-publish: complete publishes, incomplete drafts (same source).
@@ -1563,7 +1563,7 @@ async function main() {
 
   // Health + CSP.
   r = await call("/health");
-  check("health: stage 65", r.text.includes('"stage":69'));
+  check("health: stage 65", r.text.includes('"stage":70'));
   r = await call("/");
   const csp = r.response.headers.get("content-security-policy") ?? "";
   check("csp: no inline allowances, https images for logos",

@@ -680,7 +680,7 @@ const noBrands = (text) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":69'));
+check("health: stage 65", r.text.includes('"stage":70'));
 
 r = await call("/privacy");
 check("privacy: 200, no Service providers section",
@@ -740,7 +740,7 @@ for (const path of ["/about", "/contact"]) {
 }
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v69-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v70-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

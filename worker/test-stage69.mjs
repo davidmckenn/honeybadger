@@ -1,5 +1,5 @@
 /**
- * HONEYBADGER HB2 Worker — Stage 69 local test harness (no generic pages).
+ * HONEYBADGER HB2 Worker — Stage 70 local test harness (no generic pages).
  *
  * Same in-memory mocks as Stage 16. Core assertions: sticky page
  * navigation bar (Back + breadcrumb + Home) on applicant and admin
@@ -728,18 +728,18 @@ const capValue = () =>
 
 
 
-// --- Stage 69: no nonsense generic pages ---
+// --- Stage 70: no nonsense generic pages ---
 import { readFileSync } from "node:fs";
 const src69 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 reset();
 let r = await call("/health");
-check("health: stage 69", r.text.includes('"stage":69'));
+check("health: stage 69", r.text.includes('"stage":70'));
 check("code: generic assessment + generic_page reason + SW/stage",
   src69.includes("genericPageAssessment") &&
   src69.includes('reasons.push("generic_page")') &&
   src69.includes("homepage quality filter") &&
-  src69.includes("hb2-v69-1") &&
-  src69.includes("const BUILD_STAGE = 69;"));
+  src69.includes("hb2-v70-1") &&
+  src69.includes("const BUILD_STAGE = 70;"));
 
 function seedSource69(overrides = {}) {
   const source = applyDefaults("hb2_sources", {
@@ -846,7 +846,7 @@ check("homepage: specific shown, generic variants hidden",
   r.text.includes("Nurse Vacancy Sierra Leone") &&
   !r.text.includes("Our Work") && !r.text.includes("Work With Us"));
 
-// Homepage quality filter: generic row published before Stage 69
+// Homepage quality filter: generic row published before Stage 70
 // is hidden immediately; specific published row still shows.
 reset();
 seedOpportunity({ title: "Careers at CARE - Learn About Jobs",

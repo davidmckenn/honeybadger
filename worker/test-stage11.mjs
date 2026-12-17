@@ -664,7 +664,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":69'));
+check("health: stage 65", r.text.includes('"stage":70'));
 
 const templated = seedOpportunity({
   title: "Synthetic Fully Funded Scholarship",

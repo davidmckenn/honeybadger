@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-069
+Version: HB2-WORKER-SPEC-070
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4890,3 +4890,47 @@ password (secondary link).
   unchanged otherwise: trusted auto-publish rules, send cap 0,
   lawful routes only. No upload, deploy, SQL or push in this
   stage.
+
+## Stage 70 — Exact import: drag the very post to the homepage
+
+- Founder: if an opportunity is posted on a website, HONEYBADGER
+  should drag/drop that very post to the homepage having all the
+  same things used.
+- **Detail-page exact parser** (`exactDetailFields` /
+  `exactCandidateFromDetail`): scraper follows listing links to
+  the detail page and deterministically extracts exact h1/JSON-LD
+  title, organisation (JSON-LD/og:site_name/label), location,
+  deadline, summary/description, headed Eligibility / Requirements
+  / Benefits / How to Apply sections, apply anchor + mailto email,
+  and logo hint. API/ATS/RSS/ReliefWeb candidates carry exact
+  fields from their structured payloads too.
+- **Exact fields override AI:** extractor prompt is now
+  exact-import (preserve source wording, no rewrite); validation
+  prefers exact title/organisation/location/deadline/summary/
+  sections/apply route, verbatim copied source text is retained
+  (copied-summary rejection only for non-exact AI proposals), and
+  no invented plain summary fallback is generated for exact
+  imports. Poster refetch refreshes trusted drafts with exact
+  detail fields before evidence/gate evaluation.
+- **Generic landing pages are doorways only:** html_list and
+  link-following routes detect generic careers/about pages, use
+  them only to find same-host detail links (one extra level,
+  bounded attempts), and never create a candidate from the
+  generic page itself.
+- **Homepage/detail mirror:** cards show exact summary excerpt
+  plus `Source: <host> · Original posting` attribution; detail
+  page shows exact sections and a Source section ("Imported
+  exactly from the official posting" + original link), logo as
+  before.
+- BUILD_STAGE 70, SW cache hb2-v70-1. Tests: new
+  `test-stage70.mjs` (10 checks: generic careers doorway not
+  posted, detail exact title/org/location/deadline, verbatim
+  summary/sections with AI rewrite rejected, apply route,
+  auto-publish, homepage card exact summary + attribution,
+  detail exact sections + original link, cap 0/no email).
+  Older-suite updates disclosed: health/SW/BUILD_STAGE/stage
+  stamp 69→70 in suites 2–69; Stage 8 RSS/copied-summary
+  assertions now expect exact summary retention. Total suites
+  2–70: 2,675 checks. Gates unchanged otherwise: trusted
+  auto-publish rules, generic-page block, send cap 0, lawful
+  routes only. No upload, deploy, SQL or push in this stage.
