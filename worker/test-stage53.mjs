@@ -751,7 +751,7 @@ const tokenFrom = (email) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 63", r.text.includes('"stage":63'));
+check("health: stage 64", r.text.includes('"stage":64'));
 
 r = await call("/sign-in");
 check("sign-in page: email + password, show/hide, caps warning, forgot link",
@@ -804,7 +804,7 @@ const pwApplicant = db.hb2_applicants.find(
 check("register: 303 signed in, salted PBKDF2 hash, no email/token",
   r.response.status === 303 &&
     (r.response.headers.get("set-cookie") ?? "").includes("Max-Age=2592000") &&
-    /^pbkdf2-sha256\$210000\$[0-9a-f]{64}$/.test(pwApplicant?.password_hash ?? "") &&
+    /^pbkdf2-sha256\$100000\$[0-9a-f]{64}$/.test(pwApplicant?.password_hash ?? "") &&
     /^[0-9a-f]{32}$/.test(pwApplicant?.password_salt ?? "") &&
     brevoCalls.length === 0 && db.hb2_login_tokens.length === 0 &&
     !JSON.stringify(db.hb2_applicants).includes(PW));
@@ -942,7 +942,7 @@ check("admin set-password: 303 /admin, 30-day /admin cookie, hash stored",
     r.response.headers.get("location") === "/admin" &&
     adminCookie.includes("Path=/admin") &&
     adminCookie.includes("Max-Age=2592000") &&
-    /^pbkdf2-sha256\$210000\$[0-9a-f]{64}$/.test(
+    /^pbkdf2-sha256\$100000\$[0-9a-f]{64}$/.test(
       adminSeed.admin.password_hash ?? "",
     ) &&
     !JSON.stringify(db.hb2_admin_allowlist).includes(PW));

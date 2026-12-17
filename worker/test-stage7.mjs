@@ -852,7 +852,7 @@ function formPost(fields, headers = {}) {
 // Health reports the current build stage.
 {
   const r = await callWorker("/health");
-  check("health: stage 63", r.text.includes('"stage":63'));
+  check("health: stage 64", r.text.includes('"stage":64'));
 }
 
 // A1: cap 0 -> pre-check skips batch, zero claims, zero events.

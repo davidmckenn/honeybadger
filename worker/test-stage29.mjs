@@ -675,7 +675,7 @@ const capValue = () =>
 
 reset();
 let r = await call("/health");
-check("health: stage 63", r.text.includes('"stage":63'));
+check("health: stage 64", r.text.includes('"stage":64'));
 
 // Admin-only: signed-out pool request does not render the catalog.
 r = await call("/admin/sources/pool");
@@ -772,7 +772,7 @@ r = await call("/admin/sources/pool", {
 check("pool add: unknown id not found", r.response.status === 404);
 
 const sw = (await call("/sw.js")).text;
-check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v63-1"'));
+check("sw: cache v36", sw.includes('SW_CACHE_VERSION = "hb2-v64-1"'));
 
 check("gates: cap untouched at 0, no email sent",
   capValue() === 0 && brevoCalls.length === 0);

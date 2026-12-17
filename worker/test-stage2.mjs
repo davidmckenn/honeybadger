@@ -345,7 +345,7 @@ async function main() {
   check("register new: no email link sent (password set directly)",
     sentEmails.length === 0 && db.hb2_login_tokens.length === 0);
   check("register new: password stored as salted PBKDF2 hash only",
-    /^pbkdf2-sha256\$210000\$[0-9a-f]{64}$/.test(applicant1?.password_hash ?? "") &&
+    /^pbkdf2-sha256\$100000\$[0-9a-f]{64}$/.test(applicant1?.password_hash ?? "") &&
       /^[0-9a-f]{32}$/.test(applicant1?.password_salt ?? "") &&
       Boolean(applicant1?.password_updated_at) &&
       !JSON.stringify(db.hb2_applicants).includes(PW1));
@@ -680,7 +680,7 @@ async function main() {
 
   // 19. Health reports the current build stage (updated in Stage 4).
   r = await call(env, "/health", { headers: IP(51) });
-  check("health: stage 63", r.text.includes('"stage":63'));
+  check("health: stage 64", r.text.includes('"stage":64'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

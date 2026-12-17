@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 63;
+const BUILD_STAGE = 64;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1710,7 +1710,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v63-1";
+var SW_CACHE_VERSION = "hb2-v64-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -4981,7 +4981,10 @@ function timingSafeEqual(left, right) {
 
 const PASSWORD_MIN_LENGTH = 10;
 const PASSWORD_MAX_LENGTH = 256;
-const PASSWORD_PBKDF2_ITERATIONS = 210000;
+// Stage 64: Cloudflare Workers WebCrypto caps PBKDF2 at 100,000
+// iterations; 210,000 threw live and admin create failed. 100,000 is
+// the platform maximum and the stored hash records the count.
+const PASSWORD_PBKDF2_ITERATIONS = 100000;
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_HASH_BYTES = 32;
 // Stage 62: friendlier codes — valid 30 minutes, and requesting a
@@ -7043,8 +7046,10 @@ async function handleForgotPasswordRequest(request, env, url, auth) {
   );
   const emailHash = await identifierHash(env, email).catch(() => null);
 
+  let step = "config";
   try {
     if (!ipHash || !emailHash) throw new UpstreamError(0, "not_configured");
+    step = "rate_limit";
     const emailLimited = await rateLimitExceeded(env, "password_reset_email", emailHash);
     const ipLimited = await rateLimitExceeded(env, "password_reset_ip", ipHash);
     if (emailLimited || ipLimited) {
@@ -11320,14 +11325,17 @@ async function handleAdminCreateAccount(request, env, url, admin) {
     });
     return failPage([message], email);
   };
+  let step = "config";
   try {
     if (!ipHash || !emailHash) throw new UpstreamError(0, "not_configured");
+    step = "rate_limit";
     const emailLimited = await rateLimitExceeded(env, "admin_create_email", emailHash);
     const ipLimited = await rateLimitExceeded(env, "admin_create_ip", ipHash);
     if (emailLimited || ipLimited) {
       return fail("rate_limited",
         "Too many tries. Wait a few minutes, then try again.");
     }
+    step = "lookup";
     const credentials = await findAdminCredentials(env, email);
     if (!credentials || !credentials.is_active) {
       return fail("no_admin",
@@ -11337,7 +11345,9 @@ async function handleAdminCreateAccount(request, env, url, admin) {
       return fail("already_created",
         "The admin account is already created. Sign in at /admin with your admin email and password. Forgot it? Use Forgot password.");
     }
+    step = "hash";
     const hashed = await hashPassword(String(form.get("password")));
+    step = "update";
     const updated = await sbUpdateReturning(
       env,
       "hb2_admin_allowlist",
@@ -11362,6 +11372,7 @@ async function handleAdminCreateAccount(request, env, url, admin) {
       revoked_at: "is.null",
     }), { revoked_at: new Date().toISOString() }).catch(() => {});
 
+    step = "session";
     const rawSession = await createAdminSession(env, credentials.id, ipHash);
     const adminHash = await identifierHash(env, credentials.id).catch(() => null);
     await audit(env, {
@@ -11386,8 +11397,8 @@ async function handleAdminCreateAccount(request, env, url, admin) {
       "Set-Cookie": adminSessionCookieHeader(rawSession),
     });
   } catch (error) {
-    console.error("admin account create failed", error && error.status);
-    return fail("error",
+    console.error("admin account create failed", step, error && error.status, error && error.code);
+    return fail(`error_${step}`,
       "The admin account could not be created just now. Please try again.");
   }
 }
@@ -11421,8 +11432,10 @@ async function handleAdminForgotPasswordRequest(request, env, url, admin) {
   );
   const emailHash = await identifierHash(env, email).catch(() => null);
 
+  let step = "config";
   try {
     if (!ipHash || !emailHash) throw new UpstreamError(0, "not_configured");
+    step = "rate_limit";
     const emailLimited = await rateLimitExceeded(
       env, "admin_password_reset_email", emailHash,
     );

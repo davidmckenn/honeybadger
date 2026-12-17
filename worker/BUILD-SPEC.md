@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-063
+Version: HB2-WORKER-SPEC-064
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4266,7 +4266,7 @@ Email + password sign-in for applicant and admin. The one-time email
 link survives ONLY to set a first password (existing accounts) or
 reset a forgotten one; it never signs anyone in by itself.
 
-- **Hashing**: PBKDF2-HMAC-SHA-256 via WebCrypto, 210,000 iterations,
+- **Hashing**: PBKDF2-HMAC-SHA-256 via WebCrypto, 100,000 iterations (Workers cap, Stage 64),
   per-account 16-byte random salt, constant-time comparison
   (`timingSafeEqual`). Stored `password_hash` is self-describing
   (`pbkdf2-sha256$<iterations>$<64-hex>`) so the work factor can rise
@@ -4664,3 +4664,31 @@ password (secondary link).
   Suites 2–63: 2,549 checks. Gates unchanged: send cap 0,
   applicant-approval sending gate untouched. No upload, deploy,
   migration or push in this stage.
+
+## Stage 64 — fix live admin create (Workers PBKDF2 cap)
+
+- Root cause: live `admin_account_create_failed` reason `error`,
+  password not set. Schema verified against REVIEW-002/009:
+  `hb2_admin_allowlist` has `password_hash`, `password_salt`,
+  `password_updated_at`, `updated_at`, `is_active`; conditional
+  update and session insert columns are correct. The failure was
+  hashing: Cloudflare Workers WebCrypto caps PBKDF2 at 100,000
+  iterations and the code used 210,000, which throws on Workers
+  (Node mocks allowed it). This also affected applicant register/
+  reset hashing live.
+- Fix: `PASSWORD_PBKDF2_ITERATIONS = 100000` (platform maximum);
+  stored hash remains self-describing, verify reads the count, so
+  no migration and older hashes would still verify.
+- Admin create audit failures now carry step reason codes:
+  `error_config`, `error_rate_limit`, `error_lookup`,
+  `error_hash`, `error_update`, `error_session`.
+- BUILD_STAGE 64, SW cache hb2-v64-1. Tests: new
+  `test-stage64.mjs` (20 checks, simulates the Workers PBKDF2 cap
+  by throwing above 100,000 iterations, exact live-schema columns
+  asserted; applicant register + sign-in and admin create +
+  sign-in both end-to-end under the cap — applicant insert columns
+  audited against REVIEW-002/009, same hash bug was the only
+  same-class fault). Older-suite updates disclosed: health/SW/BUILD_STAGE
+  63→64 in suites 2–63; hash-format assertions 210000→100000 in
+  suites 2 and 53. Gates unchanged: send cap 0. No upload,
+  deploy, migration or push in this stage.
