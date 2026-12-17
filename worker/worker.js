@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 66;
+const BUILD_STAGE = 67;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1710,7 +1710,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v66-1";
+var SW_CACHE_VERSION = "hb2-v67-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -16195,23 +16195,82 @@ async function posterAgentRun(env, now = new Date()) {
     select: ADMIN_OPPORTUNITY_COLUMNS, status: "eq.draft",
     order: "created_at.asc", limit: "100",
   })).catch(() => []);
-  let posted = 0, waiting = 0, errors = 0;
+  let posted = 0, waiting = 0, errors = 0, evidenceRepaired = 0;
   const errorIds = [];
+  const waitingReasons = {};
+  // Stage 67: drafts from trusted sources are re-evaluated with
+  // fresh evidence. Previously the poster judged old drafts with
+  // no page text and whatever evidence rows happened to exist, so
+  // a draft created before its source was trusted (or with an
+  // unconfirmable apply link) could never post. Bounded refetch:
+  // at most 10 trusted drafts per poster run, robots honoured.
+  let refetches = 0;
+  const robotsCache = new Map();
   for (const draft of Array.isArray(drafts) ? drafts : []) {
-    const result = await maybeAutoPublishOpportunity(env, draft.id, {
-      auditException: true, route: "poster_agent", now,
-    }).catch((error) => ({
-      published: false, error: true,
-      error_code: String(error?.code ?? error?.status ?? "posting_error"),
-    }));
+    let context = { auditException: true, route: "poster_agent", now };
+    try {
+      const source = draft.source_id
+        ? await findSource(env, draft.source_id) : null;
+      const trusted = source?.is_active &&
+        sourceConfig(source).trusted_auto_publish === true;
+      if (trusted && draft.source_url && refetches < 10) {
+        refetches += 1;
+        const candidate = await fetchDetailCandidate(
+          draft.source_url, robotsCache).catch(() => null);
+        if (candidate) {
+          const fields = {
+            deadline_at: draft.deadline_at,
+            application_url: draft.application_url ?? draft.source_url,
+            application_email: draft.application_email,
+            organization: draft.organization,
+            eligibility: draft.eligibility,
+            requirements: draft.requirements,
+            funding_type: draft.funding_type,
+          };
+          if (!draft.application_url && !draft.application_email) {
+            await sbUpdate(env, "hb2_opportunities",
+              new URLSearchParams({ id: `eq.${draft.id}`, status: "eq.draft" }),
+              { application_url: draft.source_url, updated_at: nowIso() })
+              .catch(() => {});
+            draft.application_url = draft.source_url;
+          }
+          const evidence = await writeEvidenceRows(env, {
+            runId: null, opportunityId: draft.id, fields,
+            excerpt: candidate.raw_text_excerpt,
+            sourceUrl: draft.source_url,
+            classification: classifyBrowserDomain(draft.source_url),
+          }).catch(() => []);
+          if (evidence.length) {
+            await verifyEvidenceRows(env, evidence);
+            evidenceRepaired += 1;
+          }
+          context = { ...context, source, text: candidate.raw_text_excerpt };
+        }
+      }
+    } catch (error) {
+      console.error("poster evidence repair failed", error && error.status);
+    }
+    const result = await maybeAutoPublishOpportunity(env, draft.id, context)
+      .catch((error) => ({
+        published: false, error: true,
+        error_code: String(error?.code ?? error?.status ?? "posting_error"),
+      }));
     if (result.published) posted += 1;
     else if (result.error) { errors += 1; errorIds.push(draft.id); }
-    else if (!result.skipped) waiting += 1;
+    else if (!result.skipped) {
+      waiting += 1;
+      for (const reason of result.decision?.reasons ?? []) {
+        waitingReasons[reason] = (waitingReasons[reason] ?? 0) + 1;
+      }
+    }
   }
   await auditSystem(env, "poster_agent_run", null, null, {
-    posted, waiting, errors, error_opportunity_ids: errorIds.slice(0, 20),
+    posted, waiting, errors, evidence_repaired: evidenceRepaired,
+    waiting_reasons: waitingReasons,
+    error_opportunity_ids: errorIds.slice(0, 20),
   });
-  return { posted, waiting, errors };
+  return { posted, waiting, errors, evidence_repaired: evidenceRepaired,
+    waiting_reasons: waitingReasons };
 }
 
 async function scraperAgentRun(env, payload = {}, now = new Date()) {
@@ -16296,21 +16355,73 @@ async function startHoneybadger(env, admin) {
       activated += 1; trusted += 1;
     }
   }
-  // Also trust any already-active reviewed source the admin added.
-  const discovery = await runDiscovery(env, { trigger: "admin", forceStaleLock: true });
+  // Stage 67 finalfix: run sources in bounded batches until
+  // candidates are actually processed (posted or drafted), every
+  // eligible source has run, or the batch cap is reached. One
+  // giant all-sources request could die on Workers limits with
+  // sources_run 0 and a held lock; batches keep each discovery
+  // run small and every source gets a plain diagnostic line.
+  const START_BATCH_SIZE = 6;
+  const START_MAX_BATCHES = 6;
+  const seenSourceIds = new Set();
+  const totals = emptyDiscoveryCounts();
+  const perSource = [];
+  let batches = 0, sourcesRun = 0, remaining = 0;
+  let locked = false, skippedReason = null, stoleStale = false;
+  let lockAgeMs = null;
+  for (let batch = 0; batch < START_MAX_BATCHES; batch += 1) {
+    const discovery = await runDiscovery(env, {
+      trigger: "admin", forceStaleLock: true,
+      batchSize: START_BATCH_SIZE, excludeSourceIds: seenSourceIds,
+    });
+    batches += 1;
+    locked = Boolean(discovery.locked);
+    skippedReason = discovery.skipped_reason ?? null;
+    stoleStale = stoleStale || Boolean(discovery.stole_stale_lock);
+    lockAgeMs = discovery.lock_age_ms ?? lockAgeMs;
+    remaining = discovery.remaining ?? 0;
+    if (locked) { noteReason(totals, "discovery_locked"); break; }
+    sourcesRun += discovery.sources ?? 0;
+    for (const entry of discovery.per_source ?? []) {
+      seenSourceIds.add(entry.source_id);
+      perSource.push(entry);
+    }
+    const counts = discovery.counts ?? emptyDiscoveryCounts();
+    for (const key of Object.keys(totals)) {
+      if (key === "reasons") {
+        for (const [r, n] of Object.entries(counts.reasons ?? {})) {
+          totals.reasons[r] = (totals.reasons[r] ?? 0) + n;
+        }
+      } else totals[key] += counts[key] ?? 0;
+    }
+    const processed = totals.inserted_published + totals.inserted_draft;
+    if (processed > 0 && batch >= 1) break;
+    if (remaining <= 0) break;
+    if ((discovery.sources ?? 0) === 0) break;
+  }
   const poster = await posterAgentRun(env, new Date());
   const result = { activated, trusted, inserted: insertedCount,
-    sources_run: discovery.sources ?? 0, locked: Boolean(discovery.locked),
-    skipped_reason: discovery.skipped_reason ?? null,
-    stole_stale_lock: Boolean(discovery.stole_stale_lock),
-    lock_age_ms: discovery.lock_age_ms ?? null,
-    counts: discovery.counts, poster };
+    sources_run: sourcesRun, batches, remaining, per_source: perSource,
+    locked, skipped_reason: skippedReason,
+    stole_stale_lock: stoleStale, lock_age_ms: lockAgeMs,
+    counts: totals, poster };
   await auditSystem(env, "honeybadger_started", null, null, {
-    activated, inserted: insertedCount, sources_run: result.sources_run,
-    locked: result.locked, skipped_reason: result.skipped_reason,
-    stole_stale_lock: result.stole_stale_lock,
+    activated, inserted: insertedCount, sources_run: sourcesRun,
+    batches, remaining, locked, skipped_reason: skippedReason,
+    stole_stale_lock: stoleStale,
+    candidates: totals.candidates,
+    inserted_published: totals.inserted_published,
+    inserted_draft: totals.inserted_draft,
     posted: poster.posted, waiting: poster.waiting, errors: poster.errors,
-    reasons: discovery.counts?.reasons ?? {},
+    evidence_repaired: poster.evidence_repaired ?? 0,
+    waiting_reasons: poster.waiting_reasons ?? {},
+    reasons: totals.reasons ?? {},
+    per_source: perSource.map((entry) => ({
+      name: entry.name, status: entry.status,
+      route_used: entry.route_used, candidates: entry.candidates,
+      posted: entry.posted, drafts: entry.drafts,
+      reasons: entry.reasons,
+    })).slice(0, 40),
   }).catch(() => {});
   return result;
 }
@@ -16327,6 +16438,14 @@ function startResultHtml(result) {
     ${result.stole_stale_lock ? `<p>Stale engine lock recovered automatically${result.lock_age_ms != null ? ` (was ${escapeHtml(Math.round(result.lock_age_ms / 60000))} minute(s) old)` : ""} and discovery ran.</p>` : ""}
     <h3>Why each item did or did not post</h3>
     ${diagnosticsHtml(c.reasons)}
+    ${(result.poster?.waiting_reasons &&
+        Object.keys(result.poster.waiting_reasons).length)
+      ? `<h3>Drafts still waiting — exact reason</h3>${diagnosticsHtml(result.poster.waiting_reasons)}`
+      : ""}
+    ${(result.per_source?.length)
+      ? `<h3>Each source checked (${escapeHtml(result.batches ?? 1)} batch(es)${result.remaining ? `, ${escapeHtml(result.remaining)} source(s) left for next Start` : ""})</h3>
+    <ul class="event-list">${result.per_source.map((entry) => `<li><span>${escapeHtml(entry.name)} — ${escapeHtml(entry.status)}${entry.route_used ? ` via ${escapeHtml(entry.route_used)}` : ""}, ${escapeHtml(entry.candidates)} candidate(s), ${escapeHtml(entry.posted)} posted, ${escapeHtml(entry.drafts)} draft(s)${Object.keys(entry.reasons ?? {}).length ? `: ${escapeHtml(Object.entries(entry.reasons).map(([code, n]) => `${DIAGNOSTIC_LABELS[code] ?? code} ×${n}`).join("; "))}` : ""}</span></li>`).join("")}</ul>`
+      : ""}
     <p><a href="/">View homepage</a> · <a href="/admin/posted">Posted on homepage / delete</a> · <a href="/admin/exceptions">Check drafts</a></p></div>`;
 }
 
@@ -20497,6 +20616,28 @@ function htmlLogoHint(html, pageUrl) {
   return byRel("apple-touch-icon") || byRel("icon") || byRel("shortcut");
 }
 
+// Stage 67: rank listing links so opportunity pages are fetched
+// before navigation (About/Contact/Home previously consumed the
+// whole max_items budget and produced zero real candidates).
+const OPPORTUNITY_LINK_SIGNALS =
+  /(vacanc|recruit|career|job|opportunit|scholarship|fellowship|internship|grant|admission|apply|application|tender|procurement|call-for|training)/i;
+const NAV_LINK_SIGNALS =
+  /\/(about|contact|home|privacy|terms|login|sign-in|register|faq|help|team|history|gallery|donate|subscribe)(\/|$|\?)/i;
+function rankOpportunityLinks(links) {
+  return links
+    .map((link, index) => {
+      let path = link;
+      try { path = new URL(link).pathname; } catch { /* keep */ }
+      let score = 0;
+      if (OPPORTUNITY_LINK_SIGNALS.test(path)) score += 10;
+      if (NAV_LINK_SIGNALS.test(path)) score -= 10;
+      if (path === "/" || path === "") score -= 10;
+      return { link, index, score };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((entry) => entry.link);
+}
+
 async function fetchHtmlListCandidates(source, config, robotsCache, maxItems, routeUrl = null) {
   const listingUrl = normalizeDiscoveryUrl(routeUrl ?? config.feed_url);
   if (!listingUrl) throw new DiscoveryError("invalid_feed_url");
@@ -20523,8 +20664,9 @@ async function fetchHtmlListCandidates(source, config, robotsCache, maxItems, ro
   const candidates = [];
   let invalid = 0;
   let errors = 0;
-  // Detail fetches are capped at max_items, however many links matched.
-  for (const link of links.slice(0, maxItems)) {
+  // Detail fetches are capped at max_items, however many links
+  // matched; opportunity-looking links go first (Stage 67).
+  for (const link of rankOpportunityLinks(links).slice(0, maxItems)) {
     try {
       if (!(await robotsAllowed(robotsCache, link))) {
         invalid += 1;
@@ -20551,7 +20693,8 @@ async function fetchHtmlListCandidates(source, config, robotsCache, maxItems, ro
         source_url: detail.finalUrl,
         raw_title: title || null,
         raw_text_excerpt: buildExcerpt(
-          [title, description, stripHtmlToText(detail.text)],
+          [title, description, stripHtmlToText(detail.text),
+           `Official listing: ${detail.finalUrl}`],
           extractHrefs(detail.text, detail.finalUrl),
           extractEmails(detail.text),
         ),
@@ -20604,7 +20747,8 @@ async function fetchDetailCandidate(link, robotsCache) {
     source_url: detail.finalUrl,
     raw_title: title || null,
     raw_text_excerpt: buildExcerpt(
-      [title, description, stripHtmlToText(detail.text)],
+      [title, description, stripHtmlToText(detail.text),
+       `Official listing: ${detail.finalUrl}`],
       extractHrefs(detail.text, detail.finalUrl),
       extractEmails(detail.text),
     ),
@@ -20793,7 +20937,7 @@ async function fetchSitemapCandidates(source, config, robotsCache, maxItems, rou
     seen.add(link);
     links.push(link);
   }
-  return candidatesFromLinks(links, robotsCache, maxItems);
+  return candidatesFromLinks(rankOpportunityLinks(links), robotsCache, maxItems);
 }
 
 async function fetchSearchCandidates(source, config, robotsCache, maxItems, query = null) {
@@ -20841,7 +20985,37 @@ function sourceRoutes(source, config) {
   add("sitemap", configured.sitemap?.url);
   add("html_list", configured.html_list?.url);
   add("search", null, configured.search?.query);
-  const order = (route) => SOURCE_ROUTE_ORDER.indexOf(route.type);
+  // Stage 67 finalfix: Start-pack sources carry only a primary
+  // route, so one fetch failure meant zero candidates. Derive
+  // lawful fallbacks from the official base/feed origin: sitemap
+  // then search (robots honoured on every route, search results
+  // filtered to the official host). Configured routes win; derived
+  // routes only fill gaps. ATS/ReliefWeb keep their single
+  // official API route.
+  if (!["ats", "reliefweb"].includes(config.adapter)) {
+    let origin = null;
+    try {
+      origin = new URL(source.base_url ?? config.feed_url ?? "").origin;
+    } catch { /* no derivable origin */ }
+    if (origin && origin.startsWith("https://")) {
+      if (!routes.some((route) => route.type === "sitemap")) {
+        add("sitemap", `${origin}/sitemap.xml`);
+      }
+      if (!routes.some((route) => route.type === "html_list") &&
+          config.adapter !== "html_list") {
+        add("html_list", source.base_url ?? config.feed_url);
+      }
+    }
+    if (!routes.some((route) => route.type === "search") && source.name) {
+      add("search", null, source.name);
+    }
+  }
+  // Primary adapter route first (admin-chosen), then lawful
+  // fallbacks in SOURCE_ROUTE_ORDER. Derived sitemap must not jump
+  // ahead of a configured html_list primary (Stage 67).
+  const primaryType = config.adapter === "reliefweb" ? "api" : config.adapter;
+  const order = (route) => (route.type === primaryType ? -1
+    : SOURCE_ROUTE_ORDER.indexOf(route.type));
   return routes.sort((a, b) => order(a) - order(b));
 }
 
@@ -20888,7 +21062,12 @@ async function fetchSourceCandidates(source, config, robotsCache, maxItems) {
   if (lastEmpty) {
     return { ...lastEmpty, route_used: null, route_attempts: attempts };
   }
-  const failure = lastError ?? new DiscoveryError("adapter_failed");
+  // Robots disallow on any route is the headline reason (Stage 67):
+  // derived fallbacks must not mask a robots block as fetch_failed.
+  const robotsAttempt = attempts.find((a) => a.reason === "robots_disallowed");
+  const failure = robotsAttempt
+    ? new DiscoveryError("robots_disallowed")
+    : lastError ?? new DiscoveryError("adapter_failed");
   failure.route_attempts = attempts;
   throw failure;
 }
@@ -21754,6 +21933,9 @@ const DIAGNOSTIC_LABELS = {
   draft_waiting: "Waiting in drafts for your check",
   discovery_locked: "Discovery skipped: another run holds the engine lock (use Reset engine lock if it is stuck)",
   stale_lock_recovered: "Stale engine lock recovered automatically and discovery ran",
+  subrequest_budget: "Batch limit reached — press Start again to continue with the next sources",
+  no_route_configured: "Source has no fetch route configured",
+  adapter_failed: "Source fetch failed on every route",
 };
 function noteReason(counts, code) {
   if (!counts.reasons) counts.reasons = {};
@@ -22133,7 +22315,8 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
     noteReason(counts, !source.is_active ? "source_inactive" :
       !source.terms_reviewed_at ? "terms_not_reviewed" : "robots_not_reviewed");
     await recordDiscoveryRun(env, source, "skipped_ineligible", counts, now);
-    return counts;
+    return { counts, status: "skipped_ineligible", route_used: null,
+      route_attempts: [] };
   }
   const maxItems = discoveryMaxItems(config);
   let adapterResult;
@@ -22152,7 +22335,7 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
     await recordDiscoveryRun(env, source, status, counts, now, {
       route_used: null, route_attempts: attempts,
     });
-    return counts;
+    return { counts, status, route_used: null, route_attempts: attempts };
   }
   counts.route_fallbacks =
     Math.max(0, (adapterResult.route_attempts?.length ?? 1) - 1);
@@ -22170,7 +22353,8 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
   }
   const status = counts.errors > 0 ? "partial" : "ok";
   await recordDiscoveryRun(env, source, status, counts, now, adapterResult);
-  return counts;
+  return { counts, status, route_used: adapterResult.route_used ?? null,
+    route_attempts: adapterResult.route_attempts ?? [] };
 }
 
 // Run lock in hb2_settings (key discovery_lock, value { started_at }):
@@ -22330,6 +22514,8 @@ async function runDiscovery(env, options = {}) {
     }).catch(() => {});
   }
   let sourceCount = 0;
+  let eligibleTotal = 0;
+  const perSource = [];
   try {
     let sources;
     if (options.sourceId) {
@@ -22352,7 +22538,29 @@ async function runDiscovery(env, options = {}) {
       if (options.automationRunId) {
         sources = selectAutomationSources(sources, options.automationRunId, now);
       }
+      // Stage 67: batched runs. Trusted + Sierra Leone sources
+      // first, then oldest-checked, so a bounded batch reaches
+      // real candidates instead of one giant request dying with
+      // sources_run 0. excludeSourceIds lets Start loop batches
+      // without re-running a source.
+      if (options.excludeSourceIds?.size) {
+        sources = sources.filter((src) => !options.excludeSourceIds.has(src.id));
+      }
+      if (options.batchSize) {
+        sources = [...sources].sort((a, b) => {
+          const rank = (src) => {
+            const cfg = sourceConfig(src);
+            return (cfg.trusted_auto_publish === true ? 0 : 2) +
+              (sourceIsSierraLeone(src, cfg) ? 0 : 1);
+          };
+          const checked = (src) => src.last_checked_at
+            ? Date.parse(src.last_checked_at) : 0;
+          return rank(a) - rank(b) || checked(a) - checked(b);
+        });
+      }
     }
+    eligibleTotal = sources.length;
+    if (options.batchSize) sources = sources.slice(0, options.batchSize);
     const robotsCache = new Map();
     let subrequestEstimate = 0;
     for (const source of sources) {
@@ -22364,7 +22572,19 @@ async function runDiscovery(env, options = {}) {
       }
       subrequestEstimate += AUTOMATION_SOURCE_COST;
       sourceCount += 1;
-      const counts = await runDiscoveryForSource(env, source, robotsCache, now);
+      const outcome = await runDiscoveryForSource(env, source, robotsCache, now);
+      const counts = outcome.counts;
+      perSource.push({
+        source_id: source.id, name: source.name,
+        status: outcome.status, route_used: outcome.route_used,
+        route_attempts: outcome.route_attempts ?? [],
+        candidates: counts.candidates ?? 0,
+        posted: counts.inserted_published ?? 0,
+        drafts: counts.inserted_draft ?? 0,
+        duplicates: counts.skipped_duplicate ?? 0,
+        errors: counts.errors ?? 0,
+        reasons: counts.reasons ?? {},
+      });
       for (const key of Object.keys(totals)) {
         if (key === "reasons") { for (const [r,n] of Object.entries(counts.reasons ?? {})) totals.reasons[r]=(totals.reasons[r]??0)+n; }
         else totals[key] += counts[key] ?? 0;
@@ -22376,6 +22596,8 @@ async function runDiscovery(env, options = {}) {
     await releaseDiscoveryLock(env, lock);
   }
   return { locked: false, sources: sourceCount, counts: totals,
+    per_source: perSource,
+    remaining: Math.max(0, eligibleTotal - sourceCount),
     stole_stale_lock: Boolean(lock.stole_stale),
     lock_age_ms: lock.lock_age_ms ?? null };
 }
@@ -24709,7 +24931,9 @@ function scamWarnings(text, fields) {
   if (/@(gmail|yahoo|hotmail|outlook)\./.test(email)) {
     warnings.push("Application email is a free-mail address, not an organisation domain.");
   }
-  if (/apply (now|immediately)|urgent(ly)? (apply|needed)|limited slots/.test(lower)) {
+  // Stage 67: plain "apply now" is normal official wording, not a
+  // scam signal; only pressure language flags.
+  if (/apply immediately|urgent(ly)? (apply|needed)|limited slots|act fast|hurry/.test(lower)) {
     warnings.push("Urgency language — check the deadline on the official site.");
   }
   return warnings;

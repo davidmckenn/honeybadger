@@ -751,7 +751,7 @@ const tokenFrom = (email) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":66'));
+check("health: stage 65", r.text.includes('"stage":67'));
 
 r = await call("/sign-in");
 check("sign-in page: email + password, show/hide, caps warning, forgot link",

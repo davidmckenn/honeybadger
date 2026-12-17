@@ -4760,3 +4760,53 @@ password (secondary link).
   updates disclosed: health/SW/BUILD_STAGE 65→66 in suites
   2–65. Gates unchanged: send cap 0. No upload, deploy, SQL
   or push in this stage.
+
+## Stage 67 — finalfix: opportunities auto-appear on homepage
+
+- Founder `/finalfix`: live 2 drafts, 0 published, discovery
+  `fetch_failed`, Start historically `sources_run 0`. Full
+  Start→scrape→extract→gate→publish→homepage audit; blockers
+  fixed, gates intact, no fake/seed opportunities.
+- **Batched Start:** sources run in batches of 6 (trusted +
+  Sierra Leone first, then oldest-checked), up to 6 batches,
+  excluding already-run sources, until candidates are processed
+  and at least two batches ran, sources are exhausted, or the
+  cap is hit; `remaining` shown for next Start. One giant
+  all-sources request no longer dies with `sources_run 0`.
+  Per-source plain diagnostics (name, status, route, candidates,
+  posted, drafts, exact reasons) on the Start result page and in
+  the `honeybadger_started` audit.
+- **Derived lawful fallback routes:** sources with only a primary
+  route (the whole Start pack) now derive sitemap
+  (`<origin>/sitemap.xml`), html_list (base URL) and search
+  (source name, official-host filtered) fallbacks; configured
+  routes win, primary adapter route always first, robots honoured
+  on every route, robots-disallow is the headline reason and is
+  never masked as `fetch_failed`.
+- **Opportunity link ranking:** html_list/sitemap detail fetches
+  rank vacancy/careers/apply/scholarship links before navigation
+  (About/Contact/Home no longer consume the whole `max_items`
+  budget producing zero real candidates).
+- **Evidence repair in poster:** drafts from trusted sources are
+  re-evaluated with fresh page text (bounded 10 refetches/run,
+  robots honoured); missing apply route becomes the official
+  listing link, evidence rows rewritten + verified, then the
+  strict Stage 47/50 gate decides. Waiting drafts report exact
+  `waiting_reasons`. Excerpts carry the retrieved-from official
+  listing URL so apply=listing evidence can confirm.
+- **Scam-flag fix:** plain "apply now" is normal official wording
+  and no longer flags urgency; pressure language
+  (apply immediately/urgent/limited slots/act fast/hurry) still
+  flags.
+- Homepage query verified: published + unexpired (closing-soon,
+  latest, evergreen rolling backfill); expired stays hidden.
+- BUILD_STAGE 67, SW cache hb2-v67-1. Tests: new
+  `test-stage67.mjs` (12 checks: Start end-to-end batches +
+  per-source diagnostics + audit `sources_run>0`, trusted draft
+  evidence-repaired and published, ReliefWeb candidate
+  published, both on homepage, primary-failure→derived-sitemap
+  fallback, vacancy link ranked before nav within `max_items`,
+  cap 0, no email). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 66→67 in suites 2–66. Gates unchanged:
+  trusted auto-publish rules, send cap 0, lawful routes only.
+  No upload, deploy, SQL or push in this stage.
