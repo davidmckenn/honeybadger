@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 64;
+const BUILD_STAGE = 65;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -1710,7 +1710,7 @@ const SERVICE_WORKER_JS = `"use strict";
 // HONEYBADGER service worker. Static assets only; see BUILD-SPEC.md
 // Stage 9 for the cache policy. Bump the version on every release that
 // changes static assets so old caches are dropped on activation.
-var SW_CACHE_VERSION = "hb2-v64-1";
+var SW_CACHE_VERSION = "hb2-v65-1";
 var STATIC_CACHE = "honeybadger-static-" + SW_CACHE_VERSION;
 var PRECACHE_URLS = [
   "/offline",
@@ -4182,6 +4182,7 @@ function defaultPageNav(activePath, title, isAdmin) {
       "/admin/audit": "Audit log",
       "/admin/settings": "Settings",
       "/admin/agents": "Agents",
+      "/admin/automation": "Daily automation",
     };
     return {
       backHref: "/admin",
@@ -4624,7 +4625,10 @@ async function listOpportunities(env, options = {}) {
     limit: String(limit + 1),
     offset: String((page - 1) * limit),
   });
-  if (options.closingSoon) {
+  if (options.rollingOnly) {
+    // Evergreen: published with no closing date (rolling / not stated).
+    params.set("deadline_at", "is.null");
+  } else if (options.closingSoon) {
     // Closing soon: a real deadline that has not passed yet.
     params.set("deadline_at", `gte.${new Date().toISOString()}`);
   } else {
@@ -4668,6 +4672,7 @@ async function homePage(env, auth, lang = "en") {
   // never an error page.
   let closingSoon = [];
   let latest = [];
+  let evergreen = [];
   try {
     const closing = await listOpportunities(env, {
       limit: HOME_CLOSING_LIMIT,
@@ -4684,10 +4689,23 @@ async function homePage(env, auth, lang = "en") {
     latest = recent.rows
       .filter((row) => !closingIds.has(row.id))
       .slice(0, HOME_LIMIT);
+    // Stage 65 evergreen backfill: if fresh sections are thin, add
+    // rolling no-deadline published items. Recently-closed items are
+    // NEVER backfilled (misleading); expired stays hidden.
+    if (closingSoon.length + latest.length < 12) {
+      const rolling = await listOpportunities(env, {
+        limit: 24,
+        order: "published_at.desc.nullslast",
+        rollingOnly: true,
+      });
+      const shown = new Set([...closingSoon, ...latest].map((r) => r.id));
+      evergreen = rolling.rows.filter((r) => !shown.has(r.id)).slice(0, 12);
+    }
   } catch (error) {
     console.error("home opportunities failed", error && error.status);
     closingSoon = [];
     latest = [];
+    evergreen = [];
   }
 
   const sections = [];
@@ -4699,6 +4717,11 @@ async function homePage(env, auth, lang = "en") {
   if (latest.length) {
     sections.push(
       `<h2 class="section-heading" data-i18n="latest">${escapeHtml(t(lang, "latest"))}</h2>\n    ${opportunityList(latest, "/", closingSoon.length ? "" : betweenAd)}`,
+    );
+  }
+  if (evergreen.length) {
+    sections.push(
+      `<h2 class="section-heading">Open now — no closing date</h2>\n    ${opportunityList(evergreen, "/")}`,
     );
   }
   const listingsSection = sections.length
@@ -10630,6 +10653,7 @@ function adminLayout({
       ${navLink("/admin/settings", "Settings", activePath)}
       ${navLink("/admin/agents", "Agents", activePath)}
       ${navLink("/admin/ads", "Ads", activePath)}
+      ${navLink("/admin/automation", "Daily automation", activePath)}
       ${navLink("/admin/account", "Account", activePath)}
     </ul>
   </nav>
@@ -13168,6 +13192,10 @@ const SL_PACK_ROWS = [
  ["pih-sierra-leone","Partners In Health Sierra Leone (unverified)","job","ngo_un","html_list","https://www.pih.org/country/sierra-leone","https://www.pih.org/country/sierra-leone",false],
  ["msf-sierra-leone","MSF Sierra Leone (unverified)","job","ngo_un","html_list","https://www.msf.org/sierra-leone","https://www.msf.org/sierra-leone",false],
  ["chevening","Chevening Scholarships (unverified)","scholarship","government","html_list","https://www.chevening.org/","https://www.chevening.org/",false],
+ // Stage 65 Gemini additions: UNVERIFIED, inactive on add, never auto-activated.
+ ["mthe-sierra-leone","Ministry of Technical and Higher Education SL (unverified)","scholarship","government","html_list","https://mthe.gov.sl/","https://mthe.gov.sl/",false],
+ ["naycom-sierra-leone","National Youth Commission SL (unverified)","training","government","html_list","https://naycom.gov.sl/","https://naycom.gov.sl/",false],
+ ["bank-of-sierra-leone","Bank of Sierra Leone (unverified)","job","government","html_list","https://bsl.gov.sl/","https://bsl.gov.sl/",false],
 ];
 const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adapter,feedUrl,homepage,verified]) => ({
   id, name, category, sector, adapter, feedUrl, homepage,
@@ -18417,6 +18445,10 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
     if (method === "POST") return handleAdminAds(request, env, url, admin);
     return adminMethodNotAllowed(admin);
   }
+  if (path === "/admin/automation") {
+    if (!isRead) return adminMethodNotAllowed(admin);
+    return adminAutomationPage(env, url, admin);
+  }
   if (path === "/admin/settings") {
     if (isRead) return adminSettingsPage(env, url, admin);
     if (method === "POST") {
@@ -18436,6 +18468,64 @@ async function handleAdminRequestInner(request, env, url, ctx, admin) {
 // human admin (the allowlist identity); there are no other admin
 // accounts to manage here. Back arrow to the dashboard, big centred
 // avatar, Account management pill, grouped settings rows.
+
+// Stage 65 admin automation status: plain schedule, next runs (UTC),
+// last results, quarantined/backoff sources. Cron triggers go live
+// only at production deploy with separate founder approval.
+async function adminAutomationPage(env, url, admin) {
+  const now = new Date();
+  let status = {};
+  let sources = [];
+  try {
+    const rows = await sbSelect(env, "hb2_settings", new URLSearchParams({
+      select: "key,value", key: "eq.automation_status", limit: "1" }));
+    if (Array.isArray(rows) && rows[0]?.value) status = rows[0].value;
+  } catch { /* plain empty state */ }
+  try {
+    sources = await adminFetchRows(env, "hb2_sources",
+      "name,is_active,config,last_checked_at");
+  } catch { sources = []; }
+  const troubled = (Array.isArray(sources) ? sources : []).filter((row) => {
+    const c = row.config ?? {};
+    return (c.consecutive_failures ?? 0) > 0;
+  });
+  const runRows = AUTOMATION_RUNS.map((run) => {
+    const last = status[run.id];
+    const lastText = last
+      ? `Last run ${formatDateUtc(last.at)} — ${last.sources} sources, ` +
+        `${last.counts?.inserted_published ?? 0} posted, ` +
+        `${last.counts?.inserted_draft ?? 0} drafts, ` +
+        `${last.counts?.errors ?? 0} errors`
+      : "Not run yet";
+    return `<li class="result-row"><h2>${escapeHtml(run.label)}</h2>
+      <p>${escapeHtml(run.plain)}</p>
+      <p class="result-meta">Daily ${String(run.hourUtc).padStart(2, "0")}:00 UTC ·
+      Next run ${escapeHtml(automationNextRun(run, now).toISOString().slice(0, 16).replace("T", " "))} UTC ·
+      Max ${AUTOMATION_MAX_SOURCES} sources, oldest-checked first</p>
+      <p class="result-meta">${escapeHtml(lastText)}</p></li>`;
+  }).join("");
+  const troubledHtml = troubled.length
+    ? `<h2 class="section-heading">Sources needing attention</h2><ul class="result-list">${troubled.map((row) => {
+        const c = row.config ?? {};
+        const quarantined = (c.consecutive_failures ?? 0) >= AUTOMATION_QUARANTINE_FAILURES;
+        return `<li class="result-row"><h2>${escapeHtml(row.name)}</h2>
+          <p class="result-meta">${c.consecutive_failures} failures in a row ·
+          ${quarantined ? "Paused (quarantined) — check it in Sources, fix, then reactivate" :
+            `retry after ${escapeHtml(String(c.next_retry_at ?? ""))}`} ·
+          last error ${escapeHtml(String(c.last_error ?? "unknown"))}</p></li>`;
+      }).join("")}</ul>`
+    : `<p>No source is in retry backoff or quarantined.</p>`;
+  const content = `
+    <h1>Daily automation</h1>
+    <p class="lede">Four small runs a day post opportunities automatically
+    from trusted sources. Cron triggers switch on at production deploy
+    with your separate approval — until then use Start / Scraper.</p>
+    <ul class="result-list">${runRows}</ul>
+    ${troubledHtml}`;
+  return htmlResponse(adminLayout({
+    title: "Daily automation", activePath: "/admin/automation", content, admin }));
+}
+
 async function adminAccountPage(env, url, admin, options = {}) {
   const { notice = null } = options;
   try {
@@ -18489,6 +18579,7 @@ async function adminAccountPage(env, url, admin, options = {}) {
         settingsRow({ href: "/admin/scraper", icon: "search", tone: "teal", label: "Scraper agent", status: "Scrape + post now" }),
         settingsRow({ href: "/admin/posted", icon: "list", tone: "amber", label: "Inspect posted", status: "Delete non-authentic" }),
         settingsRow({ href: "/admin/ads", icon: "gauge", tone: "coral", label: "Ads", status: "Sponsored banners" }),
+        settingsRow({ href: "/admin/automation", icon: "gauge", tone: "teal", label: "Daily automation", status: "4 runs a day" }),
         settingsRow({ href: "/admin/account/manage#appearance", icon: "palette", tone: "rose", label: "Appearance", status: "System", statusAttrs: " data-theme-status" }),
       ])}
       <ul class="settings-group">
@@ -19428,6 +19519,12 @@ async function handleScheduled(event, env, ctx) {
       await processJobs(env, now);
     } else if (cron === CLEANUP_CRON) {
       await runCleanup(env);
+    } else if (AUTOMATION_BY_CRON.has(cron)) {
+      const run = AUTOMATION_BY_CRON.get(cron);
+      const result = await runDiscovery(env, {
+        now, trigger: "cron", automationRunId: run.id });
+      await recordAutomationStatus(env, run, result, now);
+      await runAutonomousMaintenance(env, now);
     } else if (cron === DISCOVERY_CRON) {
       await runDiscovery(env, { now, trigger: "cron" });
       await runAutonomousMaintenance(env, now);
@@ -21636,6 +21733,116 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Stage 65: daily automation micro-batches (Gemini blueprint, adopted
+// parts). Cron triggers are DOCUMENTED ONLY here — not live until the
+// founder approves production deploy naming version+traffic and cron
+// separately. Wrangler config to apply at deploy (do not apply now):
+//   [triggers]
+//   crons = ["0 5 * * *", "0 8 * * *", "0 12 * * *", "0 16 * * *"]
+// plus existing dispatch/reminder/cleanup crons. Each run: max 10
+// sources, oldest-checked first, subrequest budget guard, retry
+// backoff in source config JSON (no migration), quarantine at 5
+// consecutive failures (source paused, admin reviews in Sources).
+const AUTOMATION_RUNS = [
+  { cron: "0 5 * * *", id: "sl_priority", hourUtc: 5,
+    label: "Sierra Leone priority",
+    plain: "Sierra Leone jobs, NGOs, government and admissions first." },
+  { cron: "0 8 * * *", id: "ats", hourUtc: 8,
+    label: "Official ATS APIs",
+    plain: "Greenhouse, Lever and Ashby official job feeds." },
+  { cron: "0 12 * * *", id: "global_scholarships_grants", hourUtc: 12,
+    label: "Global scholarships, fellowships and grants",
+    plain: "Scholarships, fellowships and grants worldwide." },
+  { cron: "0 16 * * *", id: "training_admissions_retry", hourUtc: 16,
+    label: "Training, admissions and retries",
+    plain: "Training and admissions, plus sources due for retry." },
+];
+const AUTOMATION_BY_CRON = new Map(AUTOMATION_RUNS.map((r) => [r.cron, r]));
+const AUTOMATION_MAX_SOURCES = 10;
+const AUTOMATION_SUBREQUEST_BUDGET = 40;
+const AUTOMATION_SOURCE_COST = 4; // fetch+robots+AI+db estimate
+const AUTOMATION_QUARANTINE_FAILURES = 5;
+const AUTOMATION_BACKOFF_HOURS = [4, 12, 24];
+
+function automationNextRun(run, now = new Date()) {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(),
+    now.getUTCDate(), run.hourUtc, 0, 0));
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  return next;
+}
+function sourceIsSierraLeone(source, config) {
+  if (config.country_default === "SL") return true;
+  const hay = `${source.name ?? ""} ${source.base_url ?? ""} ${config.feed_url ?? ""}`.toLowerCase();
+  return hay.includes("sierra leone") || /\.sl(\/|$)/.test(hay) ||
+    hay.includes("sierraleone");
+}
+function automationRunMatches(runId, source, now) {
+  const config = sourceConfig(source);
+  const category = config.category_default ?? "";
+  const retryDue = config.next_retry_at &&
+    Date.parse(config.next_retry_at) <= now.getTime();
+  if (runId === "sl_priority") return sourceIsSierraLeone(source, config);
+  if (runId === "ats") return config.adapter === "ats";
+  if (runId === "global_scholarships_grants") {
+    return ["scholarship", "fellowship", "grant"].includes(category) &&
+      !sourceIsSierraLeone(source, config);
+  }
+  if (runId === "training_admissions_retry") {
+    return ["training", "admission"].includes(category) || Boolean(retryDue);
+  }
+  return false;
+}
+function selectAutomationSources(sources, runId, now) {
+  return sources
+    .filter((source) => {
+      const config = sourceConfig(source);
+      if ((config.consecutive_failures ?? 0) >= AUTOMATION_QUARANTINE_FAILURES) return false;
+      const retryAt = config.next_retry_at ? Date.parse(config.next_retry_at) : null;
+      const retryDue = retryAt !== null && retryAt <= now.getTime();
+      // In backoff: only the retry run may take it, once due.
+      if (retryAt !== null && !retryDue) return false;
+      return automationRunMatches(runId, source, now);
+    })
+    .sort((a, b) => {
+      const at = a.last_checked_at ? Date.parse(a.last_checked_at) : 0;
+      const bt = b.last_checked_at ? Date.parse(b.last_checked_at) : 0;
+      return at - bt; // oldest-checked first, never-checked (0) first
+    })
+    .slice(0, AUTOMATION_MAX_SOURCES);
+}
+async function recordAutomationStatus(env, run, result, now) {
+  try {
+    const rows = await sbSelect(env, "hb2_settings", new URLSearchParams({
+      select: "key,value", key: "eq.automation_status", limit: "1" }));
+    const prev = Array.isArray(rows) && rows[0]?.value &&
+      typeof rows[0].value === "object" ? rows[0].value : {};
+    const value = { ...prev, [run.id]: {
+      at: now.toISOString(), label: run.label,
+      sources: result.sources ?? 0, locked: Boolean(result.locked),
+      counts: result.counts ?? null } };
+    if (Array.isArray(rows) && rows.length) {
+      await sbUpdate(env, "hb2_settings",
+        new URLSearchParams({ key: "eq.automation_status" }),
+        { value, updated_by: "system", updated_at: now.toISOString() });
+    } else {
+      await sbInsert(env, "hb2_settings", [{ key: "automation_status", value,
+        description: "Daily automation last results (Stage 65).",
+        updated_by: "system", updated_at: now.toISOString() }]);
+    }
+  } catch (error) {
+    console.error("automation status record failed", error && error.status);
+  }
+  await auditSystem(env, "automation_run", null, null, {
+    run: run.id, sources: result.sources ?? 0,
+    locked: Boolean(result.locked),
+    inserted_published: result.counts?.inserted_published ?? 0,
+    inserted_draft: result.counts?.inserted_draft ?? 0,
+    errors: result.counts?.errors ?? 0,
+  }).catch(() => {});
+}
+
 async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = null) {
   // Re-read so admin edits made during the run are preserved; only the
   // last_run_* keys and last_checked_at are overwritten.
@@ -21646,8 +21853,19 @@ async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = 
   } catch {
     // fall back to the config read at run start
   }
+  // Stage 65 retry state in config JSON: error increments + backoff
+  // 4h/12h/24h; success resets. Quarantine pauses at 5 failures.
+  const failedRun = status === "error" || status === "robots_blocked";
+  const failures = failedRun
+    ? (Number(config.consecutive_failures) || 0) + 1 : 0;
+  const backoffHours = AUTOMATION_BACKOFF_HOURS[
+    Math.min(failures - 1, AUTOMATION_BACKOFF_HOURS.length - 1)];
   config = {
     ...config,
+    consecutive_failures: failures,
+    next_retry_at: failedRun
+      ? new Date(now.getTime() + backoffHours * 3600000).toISOString() : null,
+    last_error: failedRun ? status : null,
     last_run_at: now.toISOString(),
     last_run_status: status,
     last_run_counts: counts,
@@ -21663,6 +21881,8 @@ async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = 
         config,
         last_checked_at: now.toISOString(),
         updated_at: now.toISOString(),
+        ...(failures >= AUTOMATION_QUARANTINE_FAILURES
+          ? { is_active: false } : {}),
       },
     );
   } catch (error) {
@@ -21911,9 +22131,20 @@ async function runDiscovery(env, options = {}) {
         }),
       );
       sources = (Array.isArray(rows) ? rows : []).filter(discoveryEligible);
+      if (options.automationRunId) {
+        sources = selectAutomationSources(sources, options.automationRunId, now);
+      }
     }
     const robotsCache = new Map();
+    let subrequestEstimate = 0;
     for (const source of sources) {
+      if (options.automationRunId &&
+          subrequestEstimate + AUTOMATION_SOURCE_COST >
+            AUTOMATION_SUBREQUEST_BUDGET) {
+        noteReason(totals, "subrequest_budget");
+        break;
+      }
+      subrequestEstimate += AUTOMATION_SOURCE_COST;
       sourceCount += 1;
       const counts = await runDiscoveryForSource(env, source, robotsCache, now);
       for (const key of Object.keys(totals)) {

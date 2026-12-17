@@ -680,7 +680,7 @@ async function main() {
 
   // 19. Health reports the current build stage (updated in Stage 4).
   r = await call(env, "/health", { headers: IP(51) });
-  check("health: stage 64", r.text.includes('"stage":64'));
+  check("health: stage 65", r.text.includes('"stage":65'));
 
   const failed = results.filter((entry) => !entry.pass);
   console.log(

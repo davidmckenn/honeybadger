@@ -702,7 +702,7 @@ const A = new URL("./assets/", import.meta.url).pathname;
 
 reset();
 let r = await call("/health");
-check("health: stage 64", r.text.includes('"stage":64'));
+check("health: stage 65", r.text.includes('"stage":65'));
 
 const mascot = pngInfo(A + "mascot.png");
 check("mascot.png: 512x512 transparent, size budget",
@@ -752,7 +752,7 @@ check("home: static sidebar mascot img, no center circle/legacy logo",
 
 const sw = (await call("/sw.js")).text;
 check("sw: cache v36 precaches static mascot, no sprite",
-  sw.includes('SW_CACHE_VERSION = "hb2-v64-1"') &&
+  sw.includes('SW_CACHE_VERSION = "hb2-v65-1"') &&
   !sw.includes("mascot-sprite") &&
   !sw.includes("mascot-states") &&
   sw.includes('"/assets/mascot.png"') &&

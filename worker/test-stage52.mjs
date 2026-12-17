@@ -716,7 +716,7 @@ const capValue = () =>
 import { readFileSync } from "node:fs";
 reset();
 let r = await call("/health");
-check("health: stage 64", r.text.includes('"stage":64'));
+check("health: stage 65", r.text.includes('"stage":65'));
 r = await call("/");
 check("footer: simple footer with categories, Privacy/Terms, copyright",
   r.text.includes('class="site-footer"') && r.text.includes("© 2026 HONEYBADGER") &&

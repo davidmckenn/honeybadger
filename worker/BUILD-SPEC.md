@@ -1,6 +1,6 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-064
+Version: HB2-WORKER-SPEC-065
 Date: 2026-12-13
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
@@ -4692,3 +4692,39 @@ password (secondary link).
   63→64 in suites 2–63; hash-format assertions 210000→100000 in
   suites 2 and 53. Gates unchanged: send cap 0. No upload,
   deploy, migration or push in this stage.
+
+## Stage 65 — daily automation handler (Gemini blueprint, adopted parts)
+
+- `scheduled()` micro-batches, max 10 sources/run, oldest-checked
+  first, subrequest budget guard (40, est. 4/source): 05:00 UTC
+  Sierra Leone priority, 08:00 official ATS APIs, 12:00 global
+  scholarships/fellowships/grants, 16:00 training/admissions +
+  retry-due sources. Legacy discovery cron retained.
+- Cron triggers DOCUMENTED ONLY in code comments (wrangler
+  `[triggers] crons = ["0 5 * * *","0 8 * * *","0 12 * * *",
+  "0 16 * * *"]` plus existing dispatch/reminder/cleanup) — NOT
+  live until production deploy approval naming version+traffic
+  and separate cron approval.
+- Retry state in source config JSON (no migration):
+  `consecutive_failures`, `next_retry_at` (backoff 4h/12h/24h),
+  `last_error`; success resets; 5 consecutive failures quarantines
+  (source paused `is_active=false`, admin fixes + reactivates).
+  In-backoff sources are skipped until due, then taken by the
+  16:00 retry run. Dedup unchanged (existing canonical dedup).
+- Pool additions: MTHE, NAYCOM, Bank of Sierra Leone added
+  UNVERIFIED (inactive on add, never auto-activated); PSC, USL,
+  Njala, UNDP/UNICEF SL, Chevening, Commonwealth, DAAD,
+  Mastercard, Mandela Washington, Fulbright, Erasmus Mundus,
+  Grants.gov, African Union, Tony Elumelu already in pool.
+- Homepage evergreen backfill: when fresh sections total <12,
+  rolling no-deadline published items show under "Open now — no
+  closing date". Recently-closed items are NEVER backfilled;
+  expired stays hidden.
+- Admin `/admin/automation` (nav + account hub): plain schedule,
+  next run UTC, last result per run (`automation_status` setting +
+  `automation_run` audit), backoff/quarantined sources.
+- BUILD_STAGE 65, SW cache hb2-v65-1. Tests: new
+  `test-stage65.mjs` (26 checks). Older-suite updates disclosed:
+  health/SW/BUILD_STAGE 64→65 in suites 2–64. Gates unchanged:
+  send cap 0, trusted auto-publish rules unchanged, lawful routes
+  only. No upload, deploy, SQL, cron activation or push.

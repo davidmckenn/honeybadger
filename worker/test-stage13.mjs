@@ -685,7 +685,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 64", r.text.includes('"stage":64'));
+check("health: stage 65", r.text.includes('"stage":65'));
 
 const applicant = seedApplicant({
   full_name: "Hub Applicant",

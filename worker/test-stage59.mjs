@@ -737,7 +737,7 @@ const PW59 = "Synthetic-Password-58";
 const codeFrom59 = (email) => email?.textContent?.match(/password code is:\s*(\d{6})/)?.[1] ?? null;
 reset();
 let r = await call("/health");
-check("health: stage 64", r.text.includes('"stage":64'));
+check("health: stage 65", r.text.includes('"stage":65'));
 r = await call("/admin");
 check("/admin signed out: 200 login page, no redirect",
   r.response.status === 200 && r.text.includes("HONEYBADGER Admin") &&
@@ -843,7 +843,7 @@ check("signed-in alias: already-signed-in notice",
 import { readFileSync } from "node:fs";
 const src59 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("source: stage 62 routes + shortcut, no email links",
-  src59.includes("const BUILD_STAGE = 64;") &&
+  src59.includes("const BUILD_STAGE = 65;") &&
   src59.includes('"/admin/create-account"') &&
   src59.includes("adminAccountAccessPage") &&
   src59.includes('name: "Admin Account"') &&
