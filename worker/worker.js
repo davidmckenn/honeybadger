@@ -262,7 +262,7 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
-const BUILD_STAGE = 70;
+const BUILD_STAGE = 71;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
 // question 9: provisional until final wording is approved).
@@ -304,12 +304,6 @@ const RATE_LIMITS = {
 // Plural URL slug -> singular database category value + display label.
 const CATEGORIES = [
   { slug: "scholarships", value: "scholarship", label: "Scholarships" },
-  { slug: "jobs", value: "job", label: "Jobs" },
-  { slug: "grants", value: "grant", label: "Grants" },
-  { slug: "fellowships", value: "fellowship", label: "Fellowships" },
-  { slug: "internships", value: "internship", label: "Internships" },
-  { slug: "training", value: "training", label: "Training" },
-  { slug: "admissions", value: "admission", label: "Admissions" },
 ];
 
 const CATEGORY_BY_SLUG = new Map(CATEGORIES.map((c) => [c.slug, c]));
@@ -4628,6 +4622,7 @@ async function listOpportunities(env, options = {}) {
   const params = new URLSearchParams({
     select: OPPORTUNITY_LIST_COLUMNS,
     status: "eq.published",
+    category: "eq.scholarship",
     order:
       options.order ?? "deadline_at.asc.nullslast,published_at.desc",
     limit: String(limit + 1),
@@ -4645,9 +4640,6 @@ async function listOpportunities(env, options = {}) {
       "or",
       `(deadline_at.is.null,deadline_at.gt.${new Date().toISOString()})`,
     );
-  }
-  if (options.categoryValue) {
-    params.set("category", `eq.${options.categoryValue}`);
   }
   if (options.countryCode) {
     params.set("country_code", `eq.${options.countryCode}`);
@@ -7337,6 +7329,7 @@ async function findPublishedOpportunity(env, id, columns) {
       select: columns,
       id: `eq.${id}`,
       status: "eq.published",
+      category: "eq.scholarship",
       limit: "1",
     }),
   );
@@ -13407,7 +13400,14 @@ const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adap
   robotsNote: verified ? "Site responded 2026-12-16; robots honoured at crawl time, fail-closed." : "Unverified 2026-12-16 (no/failed response); do not activate until checked.",
 }));
 
-const SOURCE_POOL = [...SOURCE_POOL_BASE, ...SOURCE_POOL_EXPANSION, ...SOURCE_POOL_SIERRA_LEONE.filter(e=>!SOURCE_POOL_BASE.some(b=>b.id===e.id)&&!SOURCE_POOL_EXPANSION.some(b=>b.id===e.id))];
+const SOURCE_POOL = [
+  ...SOURCE_POOL_BASE,
+  ...SOURCE_POOL_EXPANSION,
+  ...SOURCE_POOL_SIERRA_LEONE.filter(
+    (entry) => !SOURCE_POOL_BASE.some((base) => base.id === entry.id) &&
+      !SOURCE_POOL_EXPANSION.some((expanded) => expanded.id === entry.id),
+  ),
+].filter((entry) => entry.category === "scholarship");
 
 const SOURCE_POOL_BY_ID = new Map(SOURCE_POOL.map((e) => [e.id, e]));
 
@@ -22373,6 +22373,40 @@ function discoveryMaxItems(config) {
   return Math.min(value, DISCOVERY_MAX_ITEMS_CAP);
 }
 
+// Stage 71: HONEYBADGER is scholarship-only for the first release.
+// Model category labels are not trusted by themselves: require both the
+// normalized scholarship category and positive scholarship evidence in
+// the official listing/extracted fields. Employment, internship,
+// fellowship and training listings are deliberately excluded.
+const SCHOLARSHIP_EVIDENCE_PATTERN =
+  /\\b(?:scholarships?|bursar(?:y|ies)|financial aid|student funding|tuition (?:fee )?(?:waiver|award|support)|fully funded (?:study|degree|programme|program|masters?|doctoral|phd))\\b/i;
+const OUT_OF_SCOPE_TITLE_PATTERN =
+  /\\b(?:jobs?|vacanc(?:y|ies)|employment|recruitment|internships?|fellowships?|training courses?)\\b/i;
+
+function scholarshipScopeAssessment(candidate, fields) {
+  if (String(fields?.category ?? "").trim().toLowerCase() !== "scholarship") {
+    return { eligible: false, reason: "category_not_scholarship" };
+  }
+  const title = String(fields?.title ?? candidate?.title ?? "");
+  if (OUT_OF_SCOPE_TITLE_PATTERN.test(title)) {
+    return { eligible: false, reason: "non_scholarship_title" };
+  }
+  const evidenceText = [
+    candidate?.title,
+    candidate?.raw_text_excerpt,
+    fields?.title,
+    fields?.rewritten_summary,
+    fields?.eligibility,
+    fields?.benefits,
+    fields?.requirements,
+    fields?.how_to_apply,
+  ].filter((value) => typeof value === "string").join(" ");
+  if (!SCHOLARSHIP_EVIDENCE_PATTERN.test(evidenceText)) {
+    return { eligible: false, reason: "scholarship_evidence_missing" };
+  }
+  return { eligible: true, reason: null };
+}
+
 async function processCandidate(env, source, config, candidate, counts, robotsCache, now, route = null) {
   // De-dupe before spending an AI call; the unique source_url constraint
   // is the backstop for races.
@@ -22407,6 +22441,12 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
   const fields = validateExtraction(raw, candidate, config, now);
   if (!fields) {
     counts.skipped_invalid += 1; noteReason(counts, "invalid_listing");
+    return;
+  }
+  const scholarshipScope = scholarshipScopeAssessment(candidate, fields);
+  if (!scholarshipScope.eligible) {
+    counts.skipped_invalid += 1;
+    noteReason(counts, scholarshipScope.reason);
     return;
   }
   // Stage 51 direct posting: official listing link is the apply route
