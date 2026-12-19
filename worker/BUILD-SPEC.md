@@ -4977,11 +4977,14 @@ is a product-scope restriction, not a new applicant-consent or sending mode.
 ### Regression checks
 
 Run `node --check worker.js` and `node test-stage71.mjs` from
-`worker/`. The Stage 71 suite checks the category allowlist, server-side
-list/detail filters, source-pool and source-config isolation, evidence
-requirements, case-insensitive evidence, and explicit rejection of
-employment/internship/fellowship content. The inherited Stage 2–70 suites
-must also pass before any preview candidate is accepted.
+`worker/`. The 20-check Stage 71 suite checks the category allowlist,
+server-side list/detail filters, source-pool and source-config isolation,
+scholarship-only automation and matched feeds, manual browser import/source
+boundaries, evidence requirements, case-insensitive evidence, and explicit
+rejection of employment/internship/fellowship content. A pinned GitHub
+Actions workflow runs Worker syntax and Stage 71 regression checks. The
+inherited Stage 2–70 suites must also pass before any preview candidate is
+accepted.
 
 ### Release boundary
 
