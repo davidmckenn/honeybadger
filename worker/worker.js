@@ -262,6 +262,9 @@
 // ---------------------------------------------------------------------------
 
 const SERVICE_NAME = "honeybadger";
+// Stage 71: scholarship-only first-release product boundary. Public routes,
+// discovery, matching, source catalogues and scheduled source selection
+// all enforce this scope independently; AI labels alone cannot widen it.
 const BUILD_STAGE = 71;
 
 // Consent text version recorded with every grant (BUILD-SPEC.md section 13,
