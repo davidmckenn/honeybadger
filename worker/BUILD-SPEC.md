@@ -4944,7 +4944,7 @@ is a product-scope restriction, not a new applicant-consent or sending mode.
 
 ### Implementation
 
-1. Public category navigation is reduced to the scholarships category.
+1. Public category navigation is reduced to the scholarships category. Applicant matched-opportunity cards and scheduled automation source selection are also scholarship-filtered.
 2. Public opportunity list/search queries always include
    `category=eq.scholarship`; caller-supplied category values cannot widen
    the query.
