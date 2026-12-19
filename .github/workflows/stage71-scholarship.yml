@@ -1,0 +1,39 @@
+name: HONEYBADGER Stage 71 checks
+
+on:
+  push:
+    branches:
+      - build/stage-71-scholarship-discovery
+    paths:
+      - "worker/**"
+      - "README.md"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "worker/**"
+      - "README.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: honeybadger-stage71-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Syntax and scholarship-scope regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Check Worker syntax
+        working-directory: worker
+        run: node --check worker.js
+
+      - name: Run Stage 71 regression checks
+        working-directory: worker
+        run: node test-stage71.mjs
