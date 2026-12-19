@@ -4231,7 +4231,7 @@ function validReturnPath(value) {
   if (pathOnly === "/search" || pathOnly === "/saved" || pathOnly === "/account" || pathOnly === "/notifications") {
     return candidate;
   }
-  if (/^\/opportunities\/[a-z]+$/.test(pathOnly)) return candidate;
+  if (/^\/opportunities\/[a-z-]+$/.test(pathOnly)) return candidate;
   return null;
 }
 
@@ -27453,7 +27453,7 @@ async function handleRequest(request, env, ctx) {
     if (!isRead) return methodNotAllowed();
     return infoPage(env, auth, infoMatch[1]);
   }
-  const categoryMatch = path.match(/^\/opportunities\/([a-z]+)$/);
+  const categoryMatch = path.match(/^\/opportunities\/([a-z-]+)$/);
   if (categoryMatch) {
     const category = CATEGORY_BY_SLUG.get(categoryMatch[1]);
     if (!category) return notFoundPage(auth);
