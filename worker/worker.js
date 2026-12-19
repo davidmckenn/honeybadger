@@ -14352,10 +14352,11 @@ async function browserFormTarget(request, url, admin) {
   }
   const target = normalizeDiscoveryUrl(String(form.get("url") ?? ""));
   if (!target) return { error: adminNotFoundPage(admin) };
-  return {
-    target,
-    category: poolCategoryValue(form.get("category")),
-  };
+  const category = poolCategoryValue(form.get("category"));
+  if (category && category !== "scholarship") {
+    return { error: adminRedirect("/admin/browser?notice=scholarships_only") };
+  }
+  return { target, category };
 }
 
 async function handleBrowserPreview(request, env, url, admin) {
@@ -14441,6 +14442,17 @@ async function handleBrowserImport(request, env, url, admin) {
             ...preview.warnings,
             "A title and category are required before importing. Choose a category and preview again, or post it manually.",
           ],
+        },
+      });
+    }
+    const scope = scholarshipScopeAssessment(preview.candidate, preview);
+    if (!scope.eligible) {
+      return adminBrowserPage(env, url, admin, {
+        category: "scholarship",
+        preview: {
+          ...preview,
+          warnings: [...preview.warnings,
+            "Import blocked: this page does not meet HONEYBADGER's scholarship-only evidence rules."],
         },
       });
     }
@@ -14538,6 +14550,9 @@ function discoverFeedLinks(html, baseUrl) {
 async function handleBrowserAddSource(request, env, url, admin) {
   const { error, target, category } = await browserFormTarget(request, url, admin);
   if (error) return error;
+  if (category !== "scholarship") {
+    return adminRedirect("/admin/browser?notice=scholarship_category_required");
+  }
   try {
     if (await browserRateLimited(env, admin, "admin_browser_fetch")) {
       return adminRedirect("/admin/browser?notice=browser_rate_limited");
