@@ -22379,9 +22379,9 @@ function discoveryMaxItems(config) {
 // the official listing/extracted fields. Employment, internship,
 // fellowship and training listings are deliberately excluded.
 const SCHOLARSHIP_EVIDENCE_PATTERN =
-  /\\b(?:scholarships?|bursar(?:y|ies)|financial aid|student funding|tuition (?:fee )?(?:waiver|award|support)|fully funded (?:study|degree|programme|program|masters?|doctoral|phd))\\b/i;
+  /\b(?:scholarships?|bursar(?:y|ies)|financial aid|student funding|tuition (?:fee )?(?:waiver|award|support)|fully funded (?:study|degree|programme|program|masters?|doctoral|phd))\b/i;
 const OUT_OF_SCOPE_TITLE_PATTERN =
-  /\\b(?:jobs?|vacanc(?:y|ies)|employment|recruitment|internships?|fellowships?|training courses?)\\b/i;
+  /\b(?:jobs?|vacanc(?:y|ies)|employment|recruitment|internships?|fellowships?|training courses?)\b/i;
 
 function scholarshipScopeAssessment(candidate, fields) {
   if (String(fields?.category ?? "").trim().toLowerCase() !== "scholarship") {
