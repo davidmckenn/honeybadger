@@ -129,5 +129,5 @@ check("scholarship evidence matching is case-insensitive", () => {
   assert.equal(result.eligible, true);
 });
 
-console.log(`\\n${passed}/14 Stage 71 checks passed`);
+console.log(`\n${passed}/15 Stage 71 checks passed`);
 if (passed !== 14) process.exitCode = 1;
