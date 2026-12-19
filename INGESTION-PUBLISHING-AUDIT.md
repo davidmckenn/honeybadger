@@ -1,0 +1,136 @@
+# HONEYBADGER 2.0 — Ingestion and Publishing Path Audit
+
+**Branch:** `honeybadger/global-opportunity-rebuild`  
+**Scope:** Read-only trace of opportunity creation, extraction, import, research, publishing, and public listing paths in `worker/worker.js`.  
+**Status:** Audit only. No application code, database, source configuration, Worker deployment, or schedule was changed.
+
+## Executive finding
+
+The existing Worker has five concrete opportunity insertion call sites, all routed through the shared `insertOpportunity()` helper. This is a useful central enforcement point, but it is not sufficient by itself: extraction and request validation must reject unsupported categories before writing, publication must independently re-check category, and public reads must exclude unsupported historical rows.
+
+The current code still contains explicit excluded-category behaviour. In particular, research input falls back to `job`, the ReliefWeb extraction path defaults to `job`, the admin new-opportunity form defaults to `job`, and scheduled automation has a training/admissions retry group. These are confirmed implementation defects against the agreed product scope.
+
+## 1. Opportunity creation and ingestion paths
+
+### A. Shared database insert helper
+
+- `insertOpportunity(env, row)` is defined around line 5347.
+- It writes to `hb2_opportunities` and retries only when optional columns are missing.
+- All five application insertion call sites below use this helper.
+- The helper currently has no category allowlist guard. A category supplied by any caller can reach the database.
+
+**Required change:** make the shared helper reject any new row whose canonical category is not exactly `scholarship`, `fellowship`, or `development_project_funding`. Keep caller-level validation too, so bad input is rejected with a useful message before an insert is attempted.
+
+### B. Manual admin opportunity creation
+
+- Form parsing and validation: `validateOpportunityInput()`, around line 14654.
+- It currently validates against `CATEGORY_BY_VALUE`, which is derived from the seven-category legacy list.
+- New-opportunity page defaults to `{ category: "job" }` around line 14988.
+- Insert occurs in `handleOpportunityCreate()`, around line 15075.
+- The update handler `handleOpportunityUpdate()`, around line 15272, uses the same validator and can change an existing record's category.
+
+**Required change:** replace the seven-category validator with the three-category canonical allowlist; remove the job default; ensure editing an old excluded-category record cannot silently convert it or republish it without an explicit, valid reclassification.
+
+### C. Browser preview and import
+
+- `handleBrowserImport()`, around line 14418, obtains a requested category, fetches the page, runs `extractBrowserPreview()`, then inserts a draft around line 14447.
+- The insert trusts `preview.category` after only checking that it is present.
+- Browser import does not auto-publish; it creates a draft for admin review.
+
+**Required change:** validate the preview category against the canonical allowlist immediately before insert and again in the shared insert helper. Unsupported or ambiguous items must be rejected/quarantined, not guessed into one of the three categories.
+
+### D. Manual “Post opportunity” route
+
+- `handlePostOpportunity()`, around line 15793, uses `validateOpportunityInput()`.
+- It inserts a draft around line 15867.
+- The optional manual publish path subsequently writes evidence and checks `evidencePublishGate()`, with a manual evidence waiver path.
+
+**Required change:** use the same three-category validation and independent publication category gate. The evidence waiver must never waive the category rule.
+
+### E. Scheduled source discovery and extraction
+
+- Source routes support ATS, API, RSS, ReliefWeb, sitemap, HTML listing, and search adapters.
+- `fetchSearchCandidates()` uses the configured source category as search context.
+- `validateExtraction()`, around line 21648, validates the extracted category against `CATEGORY_BY_VALUE`, then falls back to the source's `category_default`.
+- It contains a specific ReliefWeb fallback to `job` around lines 21672–21674.
+- `processDiscoveryCandidate()` validates the extraction and inserts a draft around line 22430.
+- It then writes evidence and may call `maybeAutoPublishOpportunity()` around line 22482.
+- The shared helper currently does not independently validate category.
+
+**Required change:** remove the ReliefWeb job fallback. ReliefWeb may only be used if individual results can be classified as one of the three permitted categories from their own evidence. Otherwise skip/quarantine them. Source defaults may guide extraction but must not override contradictory item-level evidence.
+
+### F. Admin research-run extraction
+
+- `handleAdminResearchStart()`, around line 17051, reads a requested category.
+- Invalid or absent category currently falls back to `job` around line 17057.
+- `researchRunExtract()`, around line 25557, derives category from payload, plan, or preview.
+- Its insert around line 25617 contains a second explicit fallback: invalid category becomes `job` around line 25621.
+- Research verification and scoring later call `maybeAutoPublishOpportunity()`.
+
+**Required change:** reject invalid research categories at run creation. During extraction, require a valid item-level category or valid explicitly selected research category; never use a job/default catch-all. If category is uncertain, do not insert a public-eligible opportunity draft.
+
+## 2. Publication and status transitions
+
+### Automatic publication
+
+- `maybeAutoPublishOpportunity()` and `maybeAutoPublishOpportunityInner()` are around lines 22129–22146.
+- The inner function loads the draft, evaluates the autonomous publication rules, and updates status to `published` around line 22181.
+- The publication evaluator is evidence/source/relevance oriented. The traced publication wrapper does not independently reject unsupported opportunity categories before changing status.
+
+**Required change:** add a hard category allowlist check inside the final publication function immediately before the status update. Unsupported categories must remain unpublished regardless of source trust, evidence, score, or waiver.
+
+### Manual publication and other status changes
+
+- Manual post route can set status to published after evidence checks (around line 15930).
+- Existing opportunity edit page exposes publish/unpublish/archive actions.
+- Admin posted actions can unpublish, withdraw, or delete records.
+- Autonomous maintenance withdraws expired published records and marks some stale records back to draft.
+
+**Required change:** every path that changes an opportunity to `published` must pass the same category gate. Unpublish, withdraw, archive, and history-preserving maintenance must continue to work for legacy rows so old data is not destroyed.
+
+## 3. Public listing and legacy records
+
+- `listOpportunities()`, around line 4625, queries all rows with `status=published` and unexpired deadlines.
+- It optionally filters by a requested category but has no global three-category allowlist filter.
+- `opportunityRow()` looks up the category label and falls back to rendering the raw stored category when no label is found.
+- Consequently, a legacy published job/training/admissions row could still appear on a public page if one exists.
+
+**Required change:** enforce the allowed categories in every public list and detail read, including saved-opportunity and direct-detail paths. Do not delete historical rows. Do not expose excluded legacy categories publicly, even if they remain marked published in storage.
+
+## 4. Source catalogue and automation findings
+
+- Source configuration validates `category_default` against the current legacy `CATEGORY_BY_VALUE` set.
+- Source-pool entries can carry categories outside the new product scope; mixed entries intentionally have no default.
+- Automation matching contains a `global_scholarships_grants` group that includes `grant`, and a `training_admissions_retry` group that explicitly selects `training` and `admission`.
+- The scheduled source selector therefore still has legacy out-of-scope category routing.
+- Source configurations and existing source rows must be reviewed/mapped; do not activate, delete, or mutate production sources as part of this code change.
+
+**Required change:** replace legacy category routing with the three permitted categories; remove the training/admissions automation group and job-specific adapters/queries from the HONEYBADGER discovery scope. Preserve source records and history. Mixed sources must classify each item independently.
+
+## 5. Confirmed category defects to eliminate
+
+1. Admin new-opportunity default is `job`.
+2. Research-start invalid-category fallback is `job`.
+3. Research extraction invalid-category fallback is `job`.
+4. ReliefWeb extraction fallback is `job`.
+5. Source automation still has a training/admissions retry group.
+6. Source catalogue and source-pool configuration still contain job, internship, training, admissions, and mixed-source assumptions.
+7. Shared insert helper has no canonical category guard.
+8. Automatic publish function has no independent category guard.
+9. Public list query has no global allowlist restriction and the renderer can show raw legacy category values.
+10. Existing category validation is derived from the seven-category legacy `CATEGORIES` array.
+
+## 6. Recommended implementation order
+
+1. Define one canonical three-category allowlist and normalizer; document the explicit legacy grant mapping rule.
+2. Add category guards to shared insert, manual create/update, browser import, research start/extraction, and scheduled discovery extraction.
+3. Add an independent category guard to every publication transition, including automatic publishing.
+4. Add a public-read allowlist to list, detail, and saved-opportunity retrieval paths; preserve old rows in storage.
+5. Remove excluded category defaults, source-pool entries, automation groups, and job-specific search prompts/routes.
+6. Update category navigation, labels, admin forms, public copy, and English-only interface strings.
+7. Add focused tests for all three allowed values, excluded values, grant mapping, mixed feeds, all five insertion paths, manual/automatic publish, public detail/list, and legacy-history preservation.
+8. Run the full local Worker test suite and record exact results before considering any release.
+
+## 7. Operational boundaries
+
+This audit did not modify source code, Supabase, Cloudflare configuration, source records, schedules, production traffic, or applicant data. All implementation work must remain on `honeybadger/global-opportunity-rebuild`. Do not deploy or mutate production without separate explicit approval.
