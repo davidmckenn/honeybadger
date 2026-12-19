@@ -147,4 +147,4 @@ check("scholarship evidence matching is case-insensitive", () => {
 });
 
 console.log(`\n${passed}/17 Stage 71 checks passed`);
-if (passed !== 14) process.exitCode = 1;
+if (passed !== 17) process.exitCode = 1;
