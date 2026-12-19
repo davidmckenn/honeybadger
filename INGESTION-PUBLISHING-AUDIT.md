@@ -134,3 +134,23 @@ The current code still contains explicit excluded-category behaviour. In particu
 ## 7. Operational boundaries
 
 This audit did not modify source code, Supabase, Cloudflare configuration, source records, schedules, production traffic, or applicant data. All implementation work must remain on `honeybadger/global-opportunity-rebuild`. Do not deploy or mutate production without separate explicit approval.
+
+
+## 8. Backend enforcement progress (development branch only)
+
+Implementation commits after this audit:
+
+- `a9ce45e009a360b1d814f62a49afb78cc2e0e3e2` — canonical three-category UI/validation map; shared insert guard; invalid research-category rejection; removal of the ReliefWeb job fallback; automatic and manual publication guards; public list allowlist; removal of the training/admissions retry group.
+- `b9dc216fbec2bf28eedd72cabf187186800c0df9` — public detail allowlist; source-pool filtering to supported categories (plus mixed sources); retry runs skip sources with unsupported explicit defaults; scraper start rejects invalid categories.
+
+The updated Worker was fetched from the branch after both commits. Static verification confirmed:
+- The main `CATEGORIES` array contains exactly three values: `scholarship`, `fellowship`, and `development_project_funding`.
+- Shared inserts reject unsupported categories.
+- Automatic and manual publication paths reject unsupported categories.
+- Public list and public detail lookups filter to the three supported categories.
+- The ReliefWeb `job` extraction fallback, research `job` fallback, scraper `job` fallback, and training/admissions automation group are absent.
+- The source pool only exposes supported categories and mixed sources.
+
+**Not yet complete:** excluded-category strings and job-oriented source definitions remain in parts of the legacy source catalogue and language dictionaries; ATS/job-specific adapters and some older source records need a deliberate compatibility review. Public/admin UI copy and the full source catalogue still require cleanup. Existing historical database records have not been changed.
+
+**Testing limitation:** the repository test harness is present in GitHub but the project is not mounted in an executable local workspace in this session. No Node test suite has been run. Static fetch-and-check verification is not a substitute for runtime tests. Before further release work, run the local Worker test suite and add category-specific regression tests covering all insertion paths, invalid categories, legacy records, and publication/listing guards.
