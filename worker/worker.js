@@ -7346,6 +7346,7 @@ async function findPublishedOpportunity(env, id, columns) {
       select: columns,
       id: `eq.${id}`,
       status: "eq.published",
+      category: "in.(scholarship,fellowship,development_project_funding)",
       limit: "1",
     }),
   );
@@ -13416,7 +13417,14 @@ const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adap
   robotsNote: verified ? "Site responded 2026-12-16; robots honoured at crawl time, fail-closed." : "Unverified 2026-12-16 (no/failed response); do not activate until checked.",
 }));
 
-const SOURCE_POOL = [...SOURCE_POOL_BASE, ...SOURCE_POOL_EXPANSION, ...SOURCE_POOL_SIERRA_LEONE.filter(e=>!SOURCE_POOL_BASE.some(b=>b.id===e.id)&&!SOURCE_POOL_EXPANSION.some(b=>b.id===e.id))];
+const SOURCE_POOL = [
+  ...SOURCE_POOL_BASE,
+  ...SOURCE_POOL_EXPANSION,
+  ...SOURCE_POOL_SIERRA_LEONE.filter(e =>
+    !SOURCE_POOL_BASE.some(b => b.id === e.id) &&
+    !SOURCE_POOL_EXPANSION.some(b => b.id === e.id)
+  ),
+].filter(entry => entry.category === "mixed" || CATEGORY_BY_VALUE.has(entry.category));
 
 const SOURCE_POOL_BY_ID = new Map(SOURCE_POOL.map((e) => [e.id, e]));
 
@@ -16814,7 +16822,12 @@ async function handleAdminScraper(request, env, url, admin, ctx = null) {
     }
     const goal = String(form.get("goal") ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
     const rawCategory = poolCategoryValue(form.get("category"));
-    const category = CATEGORY_BY_VALUE.has(rawCategory) ? rawCategory : "job";
+    if (!CATEGORY_BY_VALUE.has(rawCategory)) {
+      return adminScraperPage(env, url, admin, {
+        errors: ["Choose one of the three HONEYBADGER opportunity categories."],
+      });
+    }
+    const category = rawCategory;
     const country = String(form.get("country") ?? "").trim().slice(0, 60) || null;
     const scrapeQueued = await enqueueJob(env, "scrape_run",
       { goal: goal || null, category, country }, { priority: 100 });
@@ -22619,7 +22632,9 @@ function automationRunMatches(runId, source, now) {
     return ["scholarship", "fellowship", "development_project_funding"].includes(category) &&
       !sourceIsSierraLeone(source, config);
   }
-  if (runId === "source_retries") return Boolean(retryDue);
+  if (runId === "source_retries") {
+    return (!category || CATEGORY_BY_VALUE.has(category)) && Boolean(retryDue);
+  }
   return false;
 }
 function selectAutomationSources(sources, runId, now) {
