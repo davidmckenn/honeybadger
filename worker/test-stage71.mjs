@@ -33,16 +33,21 @@ check("public category allowlist contains scholarships only", () => {
 
 check("public opportunity listing is server-filtered to scholarship", () => {
   assert.match(source,
-    /async function listOpportunities\(env, options = \{\}\) \{[\s\S]{0,700}category: "eq\\.scholarship"/);
+    /async function listOpportunities\(env, options = \{\}\) \{[\s\S]{0,700}category: "eq\.scholarship"/);
 });
 
 check("published detail lookup is server-filtered to scholarship", () => {
   assert.match(source,
-    /async function findPublishedOpportunity\(env, id, columns\) \{[\s\S]{0,450}category: "eq\\.scholarship"/);
+    /async function findPublishedOpportunity\(env, id, columns\) \{[\s\S]{0,450}category: "eq\.scholarship"/);
 });
 
 check("discovery has an explicit scholarship scope guard", () => {
   assert.match(source, /scholarshipScopeAssessment\(candidate, fields\)/);
+});
+
+check("sources explicitly configured for other categories are skipped", () => {
+  assert.match(source,
+    /config\.category_default &&[\s\S]{0,260}source_out_of_scope/);
 });
 
 check("source pool excludes non-scholarship entries", () => {
