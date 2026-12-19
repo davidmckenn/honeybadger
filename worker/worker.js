@@ -304,12 +304,12 @@ const RATE_LIMITS = {
 // Plural URL slug -> singular database category value + display label.
 const CATEGORIES = [
   { slug: "scholarships", value: "scholarship", label: "Scholarships" },
-  { slug: "jobs", value: "job", label: "Jobs" },
-  { slug: "grants", value: "grant", label: "Grants" },
   { slug: "fellowships", value: "fellowship", label: "Fellowships" },
-  { slug: "internships", value: "internship", label: "Internships" },
-  { slug: "training", value: "training", label: "Training" },
-  { slug: "admissions", value: "admission", label: "Admissions" },
+  {
+    slug: "development-projects-funding",
+    value: "development_project_funding",
+    label: "Development Projects & Funding",
+  },
 ];
 
 const CATEGORY_BY_SLUG = new Map(CATEGORIES.map((c) => [c.slug, c]));
@@ -4628,6 +4628,7 @@ async function listOpportunities(env, options = {}) {
   const params = new URLSearchParams({
     select: OPPORTUNITY_LIST_COLUMNS,
     status: "eq.published",
+    category: "in.(scholarship,fellowship,development_project_funding)",
     order:
       options.order ?? "deadline_at.asc.nullslast,published_at.desc",
     limit: String(limit + 1),
@@ -4647,6 +4648,9 @@ async function listOpportunities(env, options = {}) {
     );
   }
   if (options.categoryValue) {
+    if (!CATEGORY_BY_VALUE.has(options.categoryValue)) {
+      return { rows: [], hasNext: false };
+    }
     params.set("category", `eq.${options.categoryValue}`);
   }
   if (options.countryCode) {
@@ -5345,6 +5349,11 @@ function rowHasOptionalOpportunityColumns(row) {
 // optional columns while those migrations are absent. The retry drops
 // only template/logo data; core fields always write.
 async function insertOpportunity(env, row) {
+  if (!CATEGORY_BY_VALUE.has(String(row?.category ?? "").trim().toLowerCase())) {
+    const error = new Error("Unsupported opportunity category.");
+    error.code = "HB_UNSUPPORTED_OPPORTUNITY_CATEGORY";
+    throw error;
+  }
   try {
     return await sbInsert(env, "hb2_opportunities", [row]);
   } catch (error) {
@@ -14985,7 +14994,7 @@ async function adminOpportunitiesPage(env, url, admin) {
 async function adminOpportunityNewPage(env, admin, options = {}) {
   try {
     const sources = await listSources(env);
-    const values = options.values ?? { category: "job" };
+    const values = options.values ?? { category: "scholarship" };
     const noSources = sources.length
       ? ""
       : `<div class="notice"><p>No sources exist yet.
@@ -15388,6 +15397,11 @@ async function handleOpportunityTransition(request, env, url, admin, id, action)
     let notice;
     let evidenceAudit = {};
     if (action === "publish") {
+      if (!CATEGORY_BY_VALUE.has(String(opportunity.category ?? "").trim().toLowerCase())) {
+        return adminOpportunityEditPage(env, url, admin, id, {
+          errors: ["This historical opportunity uses an excluded category and cannot be published. Reclassify it only after verifying the official opportunity details."],
+        });
+      }
       const errors = publishErrors(opportunity);
       const gate = await evidencePublishGate(env, opportunity);
       const waiver = waiverFromForm(form);
@@ -15923,6 +15937,11 @@ async function handlePostOpportunity(request, env, url, admin) {
         evidence_waiver_reason: !gate.ok && waiver.valid ? waiver.reason : null,
       };
       if (gate.ok || waiver.valid) {
+        if (!CATEGORY_BY_VALUE.has(String(opportunity.category ?? "").trim().toLowerCase())) {
+          throw Object.assign(new Error("Unsupported opportunity category."), {
+            code: "HB_UNSUPPORTED_OPPORTUNITY_CATEGORY",
+          });
+        }
         await sbUpdate(
           env,
           "hb2_opportunities",
@@ -17054,7 +17073,12 @@ async function handleAdminResearchStart(request, env, url, admin, ctx = null) {
   if (!form || !adminCsrfOk(form, admin)) return adminForbiddenPage(admin);
   const goal = String(form.get("goal") ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
   const rawCategory = poolCategoryValue(form.get("category"));
-  const category = CATEGORY_BY_VALUE.has(rawCategory) ? rawCategory : "job";
+  if (!CATEGORY_BY_VALUE.has(rawCategory)) {
+    return adminResearchPage(env, url, admin, {
+      errors: ["Choose Scholarships, Fellowships, or Development Projects & Funding."],
+    });
+  }
+  const category = rawCategory;
   const country = String(form.get("country") ?? "").trim().slice(0, 60) || null;
   const deadlineAfter = String(form.get("deadline_after") ?? "").trim() || null;
   const deadlineBefore = String(form.get("deadline_before") ?? "").trim() || null;
@@ -21669,9 +21693,7 @@ function validateExtraction(raw, candidate, config, now) {
       typeof config.category_default === "string" &&
       CATEGORY_BY_VALUE.has(config.category_default)
         ? config.category_default
-        : config.adapter === "reliefweb"
-          ? "job"
-          : null;
+        : null;
   }
   if (!category) return null;
 
@@ -22148,6 +22170,20 @@ async function maybeAutoPublishOpportunityInner(env, opportunityId, context = {}
   if (!opportunity || opportunity.status !== "draft") {
     return { published: false, skipped: true };
   }
+  if (!CATEGORY_BY_VALUE.has(String(opportunity.category ?? "").trim().toLowerCase())) {
+    if (context.auditException) {
+      await auditSystem(env, "opportunity_auto_publish_exception",
+        "opportunity", opportunity.id, {
+          reasons: ["unsupported_category"],
+          category: opportunity.category ?? null,
+          route: context.route ?? null,
+        }).catch(() => {});
+    }
+    return {
+      published: false,
+      decision: { ok: false, reasons: ["unsupported_category"] },
+    };
+  }
   const source = context.source ??
     (opportunity.source_id ? await findSource(env, opportunity.source_id) : null);
   const decision = await evaluateAutonomousPublish(env, {
@@ -22542,16 +22578,16 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
 const AUTOMATION_RUNS = [
   { cron: "0 5 * * *", id: "sl_priority", hourUtc: 5,
     label: "Sierra Leone priority",
-    plain: "Sierra Leone jobs, NGOs, government and admissions first." },
+    plain: "Scholarships, fellowships and development funding in Sierra Leone." },
   { cron: "0 8 * * *", id: "ats", hourUtc: 8,
-    label: "Official ATS APIs",
-    plain: "Greenhouse, Lever and Ashby official job feeds." },
+    label: "Source processing",
+    plain: "Process eligible configured sources; category gates still apply." },
   { cron: "0 12 * * *", id: "global_scholarships_grants", hourUtc: 12,
-    label: "Global scholarships, fellowships and grants",
-    plain: "Scholarships, fellowships and grants worldwide." },
-  { cron: "0 16 * * *", id: "training_admissions_retry", hourUtc: 16,
-    label: "Training, admissions and retries",
-    plain: "Training and admissions, plus sources due for retry." },
+    label: "Global scholarships, fellowships and development funding",
+    plain: "Three permitted opportunity categories worldwide." },
+  { cron: "0 16 * * *", id: "source_retries", hourUtc: 16,
+    label: "Source retries",
+    plain: "Retry eligible sources that are due." },
 ];
 const AUTOMATION_BY_CRON = new Map(AUTOMATION_RUNS.map((r) => [r.cron, r]));
 const AUTOMATION_MAX_SOURCES = 10;
@@ -22580,12 +22616,10 @@ function automationRunMatches(runId, source, now) {
   if (runId === "sl_priority") return sourceIsSierraLeone(source, config);
   if (runId === "ats") return config.adapter === "ats";
   if (runId === "global_scholarships_grants") {
-    return ["scholarship", "fellowship", "grant"].includes(category) &&
+    return ["scholarship", "fellowship", "development_project_funding"].includes(category) &&
       !sourceIsSierraLeone(source, config);
   }
-  if (runId === "training_admissions_retry") {
-    return ["training", "admission"].includes(category) || Boolean(retryDue);
-  }
+  if (runId === "source_retries") return Boolean(retryDue);
   return false;
 }
 function selectAutomationSources(sources, runId, now) {
@@ -25586,7 +25620,18 @@ async function researchRunExtract(env, payload) {
   });
   const preview = await extractBrowserPreview(env, page, payload.category);
   const plan = run.plan && typeof run.plan === "object" ? run.plan : {};
-  const category = payload.category ?? plan.category ?? preview.category;
+  const category = String(
+    payload.category ?? plan.category ?? preview.category ?? "",
+  ).trim().toLowerCase();
+  if (!CATEGORY_BY_VALUE.has(category)) {
+    await updateResearchStep(env, payload.step_id, {
+      status: "skipped",
+      error_message: "The page could not be classified into an allowed HONEYBADGER category.",
+      finished_at: nowIso(),
+    });
+    await refreshResearchRunStatus(env, run.id);
+    return { skipped_invalid_category: true, url: page.finalUrl };
+  }
   // Deadline window filter: outside the window, no draft.
   if (preview.deadline_at && (payload.deadline_after || payload.deadline_before)) {
     const deadline = Date.parse(preview.deadline_at);
@@ -25618,7 +25663,7 @@ async function researchRunExtract(env, payload) {
       source_id: source.id,
       title: preview.title || payload.title || "Untitled opportunity",
       organization: preview.organization || preview.classification.domain,
-      category: CATEGORY_BY_VALUE.has(category) ? category : "job",
+      category,
       country_code: countryCode,
       location_text: preview.location_text,
       is_remote: preview.is_remote,
