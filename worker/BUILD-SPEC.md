@@ -1,7 +1,7 @@
 # HONEYBADGER HB2 Worker — Build Specification
 
-Version: HB2-WORKER-SPEC-070
-Date: 2026-12-13
+Version: HB2-WORKER-SPEC-071
+Date: 2026-12-19
 Status: Build specification. Stage 1 (foundation), Stage 2 (auth + native
 intake), Stage 3 (browse, search, detail, saved), Stage 4 (documents,
 applications, approval model, settings), Stage 5 (admin), Stage 6
@@ -4934,3 +4934,56 @@ password (secondary link).
   2–70: 2,675 checks. Gates unchanged otherwise: trusted
   auto-publish rules, generic-page block, send cap 0, lawful
   routes only. No upload, deploy, SQL or push in this stage.
+
+
+## Stage 71 — scholarship-only first release (2026-12-19)
+
+**Scope decision:** The first public release is scholarships only. Jobs, general
+admissions, internships, fellowships, grants and training are deferred. This
+is a product-scope restriction, not a new applicant-consent or sending mode.
+
+### Implementation
+
+1. Public category navigation is reduced to the scholarships category.
+2. Public opportunity list/search queries always include
+   `category=eq.scholarship`; caller-supplied category values cannot widen
+   the query.
+3. Published opportunity detail and apply lookup also require
+   `category=eq.scholarship`, so a legacy published non-scholarship row
+   cannot be opened or applied to through a public detail route.
+4. The admin source pool is filtered to scholarship entries only.
+5. A source explicitly configured with a non-scholarship
+   `category_default` is skipped before fetching candidates.
+6. Every extracted candidate passes a deterministic final scope check:
+   category must equal `scholarship`, positive scholarship/bursary/
+   financial-aid/tuition-funding evidence must exist in the listing or
+   extracted fields, and employment/internship/fellowship/training titles
+   are rejected. A model-provided category label alone is insufficient.
+7. Rejected candidates are counted as skipped-invalid and carry a bounded
+   reason code; no raw source text is persisted by this scope check.
+
+### Preserved controls
+
+- Existing HTTPS/SSRF and robots checks remain unchanged.
+- Terms and robots review are still required before a source is eligible.
+- Existing evidence, authenticity, scam, deadline, trusted-source and
+  duplicate checks remain in force; Stage 71 does not weaken auto-publish.
+- Application drafting remains review-first. Every real submission still
+  requires separate applicant approval for that exact application.
+- Global send cap remains 0. No email, external contact or application
+  submission is enabled by Stage 71.
+- No database migration or production deployment is part of this stage.
+
+### Regression checks
+
+Run `node --check worker.js` and `node test-stage71.mjs` from
+`worker/`. The Stage 71 suite checks the category allowlist, server-side
+list/detail filters, source-pool and source-config isolation, evidence
+requirements, case-insensitive evidence, and explicit rejection of
+employment/internship/fellowship content. The inherited Stage 2–70 suites
+must also pass before any preview candidate is accepted.
+
+### Release boundary
+
+This is a Git branch build only. It is not a Cloudflare upload, deployment,
+traffic shift, Supabase migration, email test or applicant submission.
