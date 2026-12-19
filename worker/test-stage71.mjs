@@ -45,6 +45,18 @@ check("discovery has an explicit scholarship scope guard", () => {
   assert.match(source, /scholarshipScopeAssessment\(candidate, fields\)/);
 });
 
+check("automation schedules select scholarship sources only", () => {
+  assert.match(source,
+    /function automationRunMatches\(runId, source, now\) \{[\s\S]{0,900}category === "scholarship"/);
+  assert.doesNotMatch(source,
+    /return \["scholarship", "fellowship", "grant"\]/);
+});
+
+check("applicant homepage matches are scholarship-filtered", () => {
+  assert.match(source,
+    /async function matchedSectionHtml\(env, auth\) \{[\s\S]{0,1100}category: "eq\.scholarship"/);
+});
+
 check("sources explicitly configured for other categories are skipped", () => {
   assert.match(source,
     /config\.category_default &&[\s\S]{0,260}source_out_of_scope/);
@@ -134,5 +146,5 @@ check("scholarship evidence matching is case-insensitive", () => {
   assert.equal(result.eligible, true);
 });
 
-console.log(`\n${passed}/15 Stage 71 checks passed`);
+console.log(`\n${passed}/17 Stage 71 checks passed`);
 if (passed !== 14) process.exitCode = 1;
