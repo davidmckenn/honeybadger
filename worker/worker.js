@@ -22745,6 +22745,13 @@ async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = 
 async function runDiscoveryForSource(env, source, robotsCache, now) {
   const counts = emptyDiscoveryCounts();
   const config = sourceConfig(source);
+  if (config.category_default &&
+      String(config.category_default).trim().toLowerCase() !== "scholarship") {
+    noteReason(counts, "source_out_of_scope");
+    await recordDiscoveryRun(env, source, "skipped_out_of_scope", counts, now);
+    return { counts, status: "skipped_out_of_scope", route_used: null,
+      route_attempts: [] };
+  }
   if (!discoveryEligible(source)) {
     noteReason(counts, !source.is_active ? "source_inactive" :
       !source.terms_reviewed_at ? "terms_not_reviewed" : "robots_not_reviewed");
