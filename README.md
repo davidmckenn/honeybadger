@@ -42,7 +42,7 @@ node --check worker.js
 node test-stage71.mjs
 ```
 
-The Stage 71 regression suite contains 17 scholarship-scope checks and is wired to a pinned GitHub Actions checkout workflow. Before accepting a preview candidate, also run the inherited Stage 2–70 suites. The previous README recorded a 2,125-check baseline at Stage 49; that historical count is not a claim that the Stage 71 branch has already passed the full suite.
+The Stage 71 regression suite contains 20 scholarship-scope checks and is wired to a pinned GitHub Actions checkout workflow. Before accepting a preview candidate, also run the inherited Stage 2–70 suites. The previous README recorded a 2,125-check baseline at Stage 49; that historical count is not a claim that the Stage 71 branch has already passed the full suite.
 
 ## Copyright
 
