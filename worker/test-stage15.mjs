@@ -704,7 +704,7 @@ for (const name of [
 // Stage 73: Living Opportunity Network homepage hero.
 check("css: subtle honeycomb network drift keyframe",
   css.includes("@keyframes hb-network-drift") &&
-  css.includes("background-position: 144px 124px;"));
+  css.includes("transform: translate3d(18px, 12px, 0);"));
 check("css: homepage hero has a lightweight honeycomb network texture",
   css.includes(".home-hero::before {") &&
   css.includes("data:image/svg+xml") &&
