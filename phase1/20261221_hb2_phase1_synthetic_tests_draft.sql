@@ -18,14 +18,18 @@ DECLARE
   v_applicant_mismatch uuid;
   v_applicant_expired uuid;
   v_applicant_auto uuid;
+  v_applicant_unpublished uuid;
   v_source uuid;
   v_opportunity uuid;
   v_expired_opportunity uuid;
+  v_unpublished_opportunity uuid;
+  v_auto_second_opportunity uuid;
   v_application uuid;
   v_paused_application uuid;
   v_no_consent_application uuid;
   v_mismatch_application uuid;
   v_expired_application uuid;
+  v_unpublished_application uuid;
   v_auto_application uuid;
   v_auto_second_application uuid;
   v_outbox_key text;
@@ -171,6 +175,18 @@ BEGIN
     RAISE EXCEPTION 'Global cap zero expected; got %', v_result;
   END IF;
 
+  -- Missing and non-numeric cap settings must fail closed.
+  DELETE FROM public.hb2_settings WHERE key='global_daily_send_cap';
+  IF public.hb2_claim_send_slot(v_application,v_outbox_key) <> 'global_cap_zero' THEN
+    RAISE EXCEPTION 'Missing global cap setting did not fail closed';
+  END IF;
+  INSERT INTO public.hb2_settings(key,value,description)
+  VALUES ('global_daily_send_cap','0'::jsonb,'Synthetic test setting');
+  UPDATE public.hb2_settings SET value='"not-a-number"'::jsonb
+   WHERE key='global_daily_send_cap';
+  IF public.hb2_claim_send_slot(v_application,v_outbox_key) <> 'global_cap_zero' THEN
+    RAISE EXCEPTION 'Non-numeric global cap setting did not fail closed';
+  END IF;
   UPDATE public.hb2_settings SET value='10'::jsonb WHERE key='global_daily_send_cap';
   UPDATE public.hb2_applicants
      SET ai_consent_at=now(), ai_consent_version='test-v1'
@@ -197,6 +213,14 @@ BEGIN
   VALUES (v_paused_application,'hb2-test-paused-key','synthetic@example.invalid','Synthetic','Not sent');
   IF public.hb2_claim_send_slot(v_paused_application,'hb2-test-paused-key') <> 'applicant_paused' THEN
     RAISE EXCEPTION 'Paused applicant gate did not block';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.hb2_application_events
+     WHERE application_id=v_paused_application
+       AND event_type='send_blocked'
+       AND details->>'reason'='applicant_paused'
+  ) THEN
+    RAISE EXCEPTION 'Blocked claim did not record its send_blocked reason';
   END IF;
 
   -- Missing AI consent gate.
@@ -246,6 +270,25 @@ BEGIN
     RAISE EXCEPTION 'Expired opportunity gate did not block';
   END IF;
 
+  -- Unpublished opportunity gate (separate from an expired published opportunity).
+  INSERT INTO public.hb2_opportunities(source_id,title,organization,category,source_url,status)
+  VALUES (v_source,'Unpublished Synthetic Scholarship','Synthetic Test Org','scholarship',
+          'https://example.invalid/unpublished-synthetic','draft')
+  RETURNING id INTO v_unpublished_opportunity;
+  INSERT INTO public.hb2_applicants(email_normalized,full_name,ai_consent_at,ai_consent_version)
+  VALUES ('hb2-test-unpublished@example.invalid','Synthetic Unpublished Opportunity Applicant',now(),'test-v1')
+  RETURNING id INTO v_applicant_unpublished;
+  INSERT INTO public.hb2_consents(applicant_id,consent_type,consent_version)
+  VALUES (v_applicant_unpublished,'ai_processing','test-v1');
+  INSERT INTO public.hb2_applications(applicant_id,opportunity_id,mode,status,content_hash,approval_status,approved_at,approved_content_hash)
+  VALUES (v_applicant_unpublished,v_unpublished_opportunity,'review_first','queued',v_hash,'approved',now(),v_hash)
+  RETURNING id INTO v_unpublished_application;
+  INSERT INTO public.hb2_outbox(application_id,idempotency_key,recipient_email,subject,body_text)
+  VALUES (v_unpublished_application,'hb2-test-unpublished-key','synthetic@example.invalid','Synthetic','Not sent');
+  IF public.hb2_claim_send_slot(v_unpublished_application,'hb2-test-unpublished-key') <> 'opportunity_expired' THEN
+    RAISE EXCEPTION 'Unpublished opportunity gate did not block';
+  END IF;
+
   -- Full automation authorization gate.
   INSERT INTO public.hb2_applicants(email_normalized,full_name,ai_consent_at,ai_consent_version)
   VALUES ('hb2-test-auto-unauthorized@example.invalid','Synthetic Automation Applicant',now(),'test-v1')
@@ -273,8 +316,14 @@ BEGIN
   IF public.hb2_claim_send_slot(v_auto_application,'hb2-test-auto-key') <> 'claimed' THEN
     RAISE EXCEPTION 'Authorized full-automation claim did not succeed';
   END IF;
+  -- Use a different opportunity because the active-application unique index
+  -- correctly prevents a second active application for the same opportunity.
+  INSERT INTO public.hb2_opportunities(source_id,title,organization,category,source_url,status)
+  VALUES (v_source,'Second Synthetic Scholarship','Synthetic Test Org','scholarship',
+          'https://example.invalid/second-synthetic','published')
+  RETURNING id INTO v_auto_second_opportunity;
   INSERT INTO public.hb2_applications(applicant_id,opportunity_id,mode,status,content_hash,approval_status)
-  VALUES (v_applicant_auto,v_opportunity,'full_automation','queued',v_hash,'pending')
+  VALUES (v_applicant_auto,v_auto_second_opportunity,'full_automation','queued',v_hash,'pending')
   RETURNING id INTO v_auto_second_application;
   INSERT INTO public.hb2_outbox(application_id,idempotency_key,recipient_email,subject,body_text)
   VALUES (v_auto_second_application,'hb2-test-auto-second-key','synthetic@example.invalid','Synthetic','Not sent');
