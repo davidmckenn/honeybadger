@@ -78,3 +78,29 @@ The synthetic test draft covers the principal behavior cases listed in the speci
 7. **Function-level not-found path needs a specification decision/clarification.** The current claim function returns `not_found` immediately when the application or matching outbox row is absent, before inserting `send_blocked`. The specification says every blocked claim writes a `send_blocked` event, but an absent application provides no valid event foreign key. For a present application with a missing/mismatched outbox row, an event can be recorded; for a missing application, the specification should clarify whether an audit-only record or no event is intended. Do not silently alter this behavior.
 
 These are review/test-package gaps, not evidence that SQL has executed or that a database has changed. The stale-claim recovery mismatch and daily-cap accounting decision recorded above remain open. The full column/constraint/index/function/retention comparison and PostgreSQL parser validation are still outstanding.
+
+
+## Fourth-pass review — column inventory and acceptance-test correction
+
+A manual inventory comparison was completed across all 16 table definitions and their specified columns, defaults, nullability, primary/unique keys, foreign keys, CHECK constraints and indexes. No omitted table column or clear table-definition mismatch was identified in this pass. The four function signatures, security mode and search path also match the specification. This is a manual comparison only; it does not establish PostgreSQL parser validity.
+
+A concrete synthetic-test defect was found and corrected in the test draft:
+
+- The full-automation daily-limit test originally created two active applications for the same applicant and the same opportunity. That conflicts with the specification's partial unique index on (applicant_id, opportunity_id) for active statuses. The second test application now uses a second synthetic opportunity, preserving the first claimed application so the daily-limit assertion remains meaningful.
+
+The synthetic test draft was also expanded to:
+- verify missing and non-numeric global cap settings fail closed;
+- test an unpublished opportunity separately from an expired published opportunity;
+- assert a representative send_blocked event and its reason;
+- inspect direct ACL entries to reject PUBLIC and unexpected direct grantees for HB2 tables and functions;
+- check all table privilege types for anon and authenticated, and all table privilege types expected for service_role.
+
+The synthetic test still has not been executed. The ACL checks themselves therefore remain unvalidated against a live PostgreSQL catalog.
+
+## Remaining specification-level and validation items
+
+- Stale-claim recovery remains blocked: cleanup resets outbox to pending but leaves application status as sending, while claim requires queued. No behavior change has been made.
+- Daily-cap accounting still follows the specification's sending/sent-only count; failed attempts cease to count. This requires an explicit product decision before any positive cap.
+- not_found still returns without a send_blocked event. The spec's broad 'on any block' wording needs clarification for a missing application, which cannot support an application-event foreign key.
+- PostgreSQL parser/linter validation remains outstanding; no SQL execution has been used as a substitute.
+- Two-session concurrency tests, staging legacy-object baseline/after comparison, and separate seed/bucket/Worker isolation artifacts remain outstanding.
