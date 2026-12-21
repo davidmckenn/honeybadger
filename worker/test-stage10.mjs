@@ -615,7 +615,7 @@ const matcher = seedApplicant();
 grantConsents(matcher, ["ai_processing", "opportunity_matching"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: matcher.id, memory_type: "preference",
-  key: "categories", value: { categories: ["job"] }, confidence: 1,
+  key: "categories", value: { categories: ["scholarship"] }, confidence: 1,
   source: "explicit",
 }));
 const goodOpp = seedOpportunity();
@@ -696,7 +696,7 @@ const fullAuto = seedApplicant({
 grantConsents(fullAuto, ["ai_processing", "opportunity_matching", "full_automation"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: fullAuto.id, memory_type: "preference",
-  key: "categories", value: { categories: ["job"] }, confidence: 1,
+  key: "categories", value: { categories: ["scholarship"] }, confidence: 1,
   source: "explicit",
 }));
 const fullOpp = seedOpportunity();
@@ -731,7 +731,7 @@ const limited = seedApplicant({
 grantConsents(limited, ["ai_processing", "opportunity_matching", "full_automation"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: limited.id, memory_type: "preference",
-  key: "categories", value: { categories: ["job"] }, confidence: 1,
+  key: "categories", value: { categories: ["scholarship"] }, confidence: 1,
   source: "explicit",
 }));
 const priorOpp = seedOpportunity({ title: "Prior Role" });
@@ -767,7 +767,7 @@ grantConsents(unconsented, ["ai_processing", "opportunity_matching"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: unconsented.id,
   memory_type: "preference", key: "categories",
-  value: { categories: ["job"] }, confidence: 1, source: "explicit",
+  value: { categories: ["scholarship"] }, confidence: 1, source: "explicit",
 }));
 seedJob("match_applicant", { applicant_id: unconsented.id });
 await cron("*/1 * * * *");
@@ -1050,7 +1050,7 @@ grantConsents(publishApplicant, ["ai_processing", "opportunity_matching"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: publishApplicant.id,
   memory_type: "preference", key: "categories",
-  value: { categories: ["job"] }, confidence: 1, source: "explicit",
+  value: { categories: ["scholarship"] }, confidence: 1, source: "explicit",
 }));
 const draftToPublish = seedOpportunity({ status: "draft", published_at: null });
 const admin = applyDefaults("hb2_admin_allowlist", {
