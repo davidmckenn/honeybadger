@@ -1,52 +1,55 @@
 # HONEYBADGER Stage 72J — staging schema baseline (DRAFT)
 
-This is an additive, schema-only staging reconstruction generated from the verified read-only production catalog snapshot. It is intended only for the isolated staging project after review. It creates the missing `hb2_*` schema objects while leaving legacy `hb_*` objects untouched.
+This is an additive, schema-only staging reconstruction from the verified production catalog. It creates the missing 25 `hb2_*` tables and five `hb2_*` functions on the isolated staging project. It does not drop, rename, or alter the existing legacy `hb_*` objects.
 
-**Not authorized for production. Not executed.** No production applicant data is copied. Storage bucket configuration is deliberately separate. The global send cap must remain zero.
+**Not executed. Not approved for production.** No applicant records, credentials, or production data are copied. Storage bucket configuration remains a separate staging operation. The global send cap must remain zero.
 
 ## Static generation checks
 
 ```json
 {
-  "tableCreateCount": 25,
-  "constraintCount": 181,
-  "extraIndexes": 74,
-  "functions": 5,
-  "rlsEnableCount": 25,
-  "hasPublicGrants": true,
-  "includesDataWrites": true,
-  "functionDefs": [
+  "createsExactly25Tables": true,
+  "adds181Constraints": true,
+  "adds35NonConstraintIndexes": true,
+  "createsFiveFunctions": true,
+  "enablesRlsOn25Tables": true,
+  "revokesPublicApiRoles": true,
+  "grantsServiceRole": true,
+  "noTopLevelSeedStatements": true,
+  "functionsSecurityDefiner": false,
+  "forceRlsTables": [],
+  "functions": [
     {
       "signature": "hb2_claim_send_slot(uuid,text)",
-      "securityDefiner": false,
+      "security_definer": false,
       "config": [
         "search_path=pg_catalog, public"
       ]
     },
     {
       "signature": "hb2_cleanup_expired_artifacts()",
-      "securityDefiner": false,
+      "security_definer": false,
       "config": [
         "search_path=pg_catalog, public"
       ]
     },
     {
       "signature": "hb2_consume_admin_login_token(text)",
-      "securityDefiner": false,
+      "security_definer": false,
       "config": [
         "search_path=pg_catalog, public"
       ]
     },
     {
       "signature": "hb2_consume_login_token(text)",
-      "securityDefiner": false,
+      "security_definer": false,
       "config": [
         "search_path=pg_catalog, public"
       ]
     },
     {
       "signature": "hb2_increment_rate_limit(text,text,timestamp with time zone)",
-      "securityDefiner": false,
+      "security_definer": false,
       "config": [
         "search_path=pg_catalog, public"
       ]
@@ -58,14 +61,12 @@ This is an additive, schema-only staging reconstruction generated from the verif
 ## SQL draft
 
 ```sql
--- HONEYBADGER staging baseline reconstructed from the read-only production catalog.
--- DRAFT ONLY. Do not run against production. Preserves existing legacy hb_* objects.
--- Rebuilds only the 25 hb2_* tables and five hb2_* functions absent from staging.
--- No applicant rows, secrets, or production data are copied.
--- Storage buckets are intentionally a separate staging operation.
+-- HONEYBADGER staging-only schema baseline reconstructed from live production catalog.
+-- DRAFT ONLY. Never run against production. Existing legacy hb_* objects are preserved.
+-- No production records, secrets, applicant data, or seed rows are copied.
+-- Storage buckets are deliberately separate and are not created by this script.
 
 SET search_path = public, pg_catalog;
-
 
 CREATE TABLE public."hb2_admin_allowlist" (
   "id" uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -790,65 +791,29 @@ ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_pkey" PRIMARY KEY (
 
 ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_type_check" CHECK (source_type = ANY (ARRAY['website'::text, 'rss'::text, 'api'::text, 'manual'::text]));
 
-CREATE UNIQUE INDEX hb2_admin_allowlist_pkey ON public.hb2_admin_allowlist USING btree (id);
-
-CREATE UNIQUE INDEX hb2_admin_allowlist_email_normalized_key ON public.hb2_admin_allowlist USING btree (email_normalized);
-
-CREATE UNIQUE INDEX hb2_admin_login_tokens_pkey ON public.hb2_admin_login_tokens USING btree (id);
-
-CREATE UNIQUE INDEX hb2_admin_login_tokens_token_hash_key ON public.hb2_admin_login_tokens USING btree (token_hash);
-
 CREATE INDEX hb2_admin_login_tokens_email_live_idx ON public.hb2_admin_login_tokens USING btree (email_normalized) WHERE ((consumed_at IS NULL) AND (invalidated_at IS NULL));
 
 CREATE INDEX hb2_admin_login_tokens_expires_idx ON public.hb2_admin_login_tokens USING btree (expires_at);
 
-CREATE UNIQUE INDEX hb2_admin_sessions_pkey ON public.hb2_admin_sessions USING btree (id);
-
-CREATE UNIQUE INDEX hb2_admin_sessions_session_hash_key ON public.hb2_admin_sessions USING btree (session_hash);
-
 CREATE INDEX hb2_admin_sessions_admin_idx ON public.hb2_admin_sessions USING btree (admin_id);
-
-CREATE UNIQUE INDEX hb2_applicant_documents_pkey ON public.hb2_applicant_documents USING btree (id);
-
-CREATE UNIQUE INDEX hb2_applicant_documents_storage_path_key ON public.hb2_applicant_documents USING btree (storage_path);
 
 CREATE INDEX hb2_documents_applicant_idx ON public.hb2_applicant_documents USING btree (applicant_id);
 
 CREATE UNIQUE INDEX hb2_documents_applicant_hash_unique_idx ON public.hb2_applicant_documents USING btree (applicant_id, content_hash) WHERE (content_hash IS NOT NULL);
 
-CREATE UNIQUE INDEX hb2_applicant_sessions_pkey ON public.hb2_applicant_sessions USING btree (id);
-
-CREATE UNIQUE INDEX hb2_applicant_sessions_session_hash_key ON public.hb2_applicant_sessions USING btree (session_hash);
-
 CREATE INDEX hb2_applicant_sessions_applicant_idx ON public.hb2_applicant_sessions USING btree (applicant_id);
-
-CREATE UNIQUE INDEX hb2_applicants_pkey ON public.hb2_applicants USING btree (id);
-
-CREATE UNIQUE INDEX hb2_applicants_email_normalized_key ON public.hb2_applicants USING btree (email_normalized);
-
-CREATE UNIQUE INDEX hb2_application_events_pkey ON public.hb2_application_events USING btree (id);
 
 CREATE INDEX hb2_application_events_application_created_idx ON public.hb2_application_events USING btree (application_id, created_at);
 
-CREATE UNIQUE INDEX hb2_applications_pkey ON public.hb2_applications USING btree (id);
-
-CREATE UNIQUE INDEX hb2_applications_id_applicant_unique ON public.hb2_applications USING btree (id, applicant_id);
-
 CREATE UNIQUE INDEX hb2_applications_active_unique_idx ON public.hb2_applications USING btree (applicant_id, opportunity_id) WHERE (status = ANY (ARRAY['draft'::text, 'awaiting_approval'::text, 'approved'::text, 'queued'::text, 'sending'::text]));
-
-CREATE UNIQUE INDEX hb2_audit_logs_pkey ON public.hb2_audit_logs USING btree (id);
 
 CREATE INDEX hb2_audit_logs_created_idx ON public.hb2_audit_logs USING btree (created_at DESC);
 
 CREATE INDEX hb2_audit_logs_action_created_idx ON public.hb2_audit_logs USING btree (action, created_at DESC);
 
-CREATE UNIQUE INDEX hb2_consents_pkey ON public.hb2_consents USING btree (id);
-
 CREATE UNIQUE INDEX hb2_consents_active_unique_idx ON public.hb2_consents USING btree (applicant_id, consent_type) WHERE (revoked_at IS NULL);
 
 CREATE INDEX hb2_consents_applicant_idx ON public.hb2_consents USING btree (applicant_id);
-
-CREATE UNIQUE INDEX hb2_evidence_pkey ON public.hb2_evidence USING btree (id);
 
 CREATE INDEX hb2_evidence_opportunity_fact_idx ON public.hb2_evidence USING btree (opportunity_id, fact_key, verdict);
 
@@ -856,13 +821,9 @@ CREATE INDEX hb2_evidence_run_idx ON public.hb2_evidence USING btree (run_id);
 
 CREATE INDEX hb2_evidence_source_domain_idx ON public.hb2_evidence USING btree (source_domain);
 
-CREATE UNIQUE INDEX hb2_follow_ups_pkey ON public.hb2_follow_ups USING btree (id);
-
 CREATE INDEX hb2_follow_ups_status_due_idx ON public.hb2_follow_ups USING btree (status, due_at);
 
 CREATE INDEX hb2_follow_ups_application_idx ON public.hb2_follow_ups USING btree (application_id);
-
-CREATE UNIQUE INDEX hb2_jobs_pkey ON public.hb2_jobs USING btree (id);
 
 CREATE UNIQUE INDEX hb2_jobs_dedupe_active_unique_idx ON public.hb2_jobs USING btree (dedupe_key) WHERE ((status = ANY (ARRAY['queued'::text, 'running'::text])) AND (dedupe_key IS NOT NULL));
 
@@ -870,35 +831,17 @@ CREATE INDEX hb2_jobs_claim_idx ON public.hb2_jobs USING btree (status, run_afte
 
 CREATE INDEX hb2_jobs_running_locked_idx ON public.hb2_jobs USING btree (locked_at) WHERE (status = 'running'::text);
 
-CREATE UNIQUE INDEX hb2_login_tokens_pkey ON public.hb2_login_tokens USING btree (id);
-
-CREATE UNIQUE INDEX hb2_login_tokens_token_hash_key ON public.hb2_login_tokens USING btree (token_hash);
-
 CREATE INDEX hb2_login_tokens_applicant_created_idx ON public.hb2_login_tokens USING btree (applicant_id, created_at DESC);
-
-CREATE UNIQUE INDEX hb2_matches_pkey ON public.hb2_matches USING btree (id);
-
-CREATE UNIQUE INDEX hb2_matches_applicant_opportunity_unique ON public.hb2_matches USING btree (applicant_id, opportunity_id);
 
 CREATE INDEX hb2_matches_applicant_status_score_idx ON public.hb2_matches USING btree (applicant_id, status, score DESC);
 
 CREATE INDEX hb2_matches_opportunity_idx ON public.hb2_matches USING btree (opportunity_id);
-
-CREATE UNIQUE INDEX hb2_memories_pkey ON public.hb2_memories USING btree (id);
-
-CREATE UNIQUE INDEX hb2_memories_owner_key_unique ON public.hb2_memories USING btree (owner_type, owner_id, memory_type, key) NULLS NOT DISTINCT;
-
-CREATE UNIQUE INDEX hb2_notifications_pkey ON public.hb2_notifications USING btree (id);
 
 CREATE INDEX hb2_notifications_applicant_read_created_idx ON public.hb2_notifications USING btree (applicant_id, read_at, created_at DESC);
 
 CREATE INDEX hb2_notifications_application_idx ON public.hb2_notifications USING btree (application_id);
 
 CREATE INDEX hb2_notifications_opportunity_idx ON public.hb2_notifications USING btree (opportunity_id);
-
-CREATE UNIQUE INDEX hb2_opportunities_pkey ON public.hb2_opportunities USING btree (id);
-
-CREATE UNIQUE INDEX hb2_opportunities_source_url_key ON public.hb2_opportunities USING btree (source_url);
 
 CREATE INDEX hb2_opportunities_search_idx ON public.hb2_opportunities USING gin (to_tsvector('english'::regconfig, ((((title || ' '::text) || organization) || ' '::text) || COALESCE(rewritten_summary, ''::text))));
 
@@ -908,35 +851,15 @@ CREATE INDEX hb2_opportunities_category_status_idx ON public.hb2_opportunities U
 
 CREATE INDEX hb2_opportunities_source_idx ON public.hb2_opportunities USING btree (source_id);
 
-CREATE UNIQUE INDEX hb2_outbox_pkey ON public.hb2_outbox USING btree (id);
-
-CREATE UNIQUE INDEX hb2_outbox_application_id_key ON public.hb2_outbox USING btree (application_id);
-
-CREATE UNIQUE INDEX hb2_outbox_idempotency_key_key ON public.hb2_outbox USING btree (idempotency_key);
-
 CREATE INDEX hb2_outbox_retry_idx ON public.hb2_outbox USING btree (status, next_attempt_at) WHERE (status = ANY (ARRAY['pending'::text, 'failed'::text]));
 
-CREATE UNIQUE INDEX hb2_rate_limits_pkey ON public.hb2_rate_limits USING btree (scope, key_hash, window_start);
-
-CREATE UNIQUE INDEX hb2_research_runs_pkey ON public.hb2_research_runs USING btree (id);
-
 CREATE INDEX hb2_research_runs_status_created_idx ON public.hb2_research_runs USING btree (status, created_at DESC);
-
-CREATE UNIQUE INDEX hb2_research_steps_pkey ON public.hb2_research_steps USING btree (id);
 
 CREATE UNIQUE INDEX hb2_research_steps_run_dedupe_unique_idx ON public.hb2_research_steps USING btree (run_id, dedupe_key) WHERE (dedupe_key IS NOT NULL);
 
 CREATE INDEX hb2_research_steps_run_status_idx ON public.hb2_research_steps USING btree (run_id, status);
 
-CREATE UNIQUE INDEX hb2_saved_opportunities_pkey ON public.hb2_saved_opportunities USING btree (applicant_id, opportunity_id);
-
 CREATE INDEX hb2_saved_opportunities_opportunity_idx ON public.hb2_saved_opportunities USING btree (opportunity_id);
-
-CREATE UNIQUE INDEX hb2_settings_pkey ON public.hb2_settings USING btree (key);
-
-CREATE UNIQUE INDEX hb2_sources_pkey ON public.hb2_sources USING btree (id);
-
-CREATE UNIQUE INDEX hb2_sources_name_key ON public.hb2_sources USING btree (name);
 
 ALTER TABLE public."hb2_admin_allowlist" ENABLE ROW LEVEL SECURITY;
 
