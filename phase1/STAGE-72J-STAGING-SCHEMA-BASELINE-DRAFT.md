@@ -1,60 +1,21 @@
 # HONEYBADGER Stage 72J — staging schema baseline (DRAFT)
 
-This is an additive, schema-only staging reconstruction from the verified production catalog. It creates the missing 25 `hb2_*` tables and five `hb2_*` functions on the isolated staging project. It does not drop, rename, or alter the existing legacy `hb_*` objects.
+This additive schema-only staging reconstruction was generated from the verified production catalog. It creates the missing 25 `hb2_*` tables and five `hb2_*` functions on isolated staging, preserving all existing legacy `hb_*` objects.
 
-**Not executed. Not approved for production.** No applicant records, credentials, or production data are copied. Storage bucket configuration remains a separate staging operation. The global send cap must remain zero.
+**Staging-only. Not executed. Not approved for production.** No applicant records, credentials, or production data are copied. Storage buckets remain separate. Global send cap remains zero.
 
-## Static generation checks
+## Static checks
 
 ```json
 {
-  "createsExactly25Tables": true,
-  "adds181Constraints": true,
-  "adds35NonConstraintIndexes": true,
-  "createsFiveFunctions": true,
-  "enablesRlsOn25Tables": true,
-  "revokesPublicApiRoles": true,
-  "grantsServiceRole": true,
-  "noTopLevelSeedStatements": true,
-  "functionsSecurityDefiner": false,
-  "forceRlsTables": [],
-  "functions": [
-    {
-      "signature": "hb2_claim_send_slot(uuid,text)",
-      "security_definer": false,
-      "config": [
-        "search_path=pg_catalog, public"
-      ]
-    },
-    {
-      "signature": "hb2_cleanup_expired_artifacts()",
-      "security_definer": false,
-      "config": [
-        "search_path=pg_catalog, public"
-      ]
-    },
-    {
-      "signature": "hb2_consume_admin_login_token(text)",
-      "security_definer": false,
-      "config": [
-        "search_path=pg_catalog, public"
-      ]
-    },
-    {
-      "signature": "hb2_consume_login_token(text)",
-      "security_definer": false,
-      "config": [
-        "search_path=pg_catalog, public"
-      ]
-    },
-    {
-      "signature": "hb2_increment_rate_limit(text,text,timestamp with time zone)",
-      "security_definer": false,
-      "config": [
-        "search_path=pg_catalog, public"
-      ]
-    }
-  ]
+  "tables": 25,
+  "constraints": 181,
+  "primaryAndUniqueBeforeForeignKeys": true,
+  "extraIndexes": 35,
+  "functions": 5,
+  "rls": 25,
+  "noDrops": true,
+  "securityDefiner": false
 }
 ```
 
@@ -429,13 +390,87 @@ CREATE TABLE public."hb2_sources" (
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_allowlist_avatar_url_check" CHECK (avatar_url IS NULL OR avatar_url ~ '^https://'::text AND length(avatar_url) <= 2048);
-
-ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_allowlist_display_name_check" CHECK (display_name IS NULL OR length(display_name) <= 120);
-
 ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_allowlist_email_normalized_key" UNIQUE (email_normalized);
 
 ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_allowlist_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_admin_login_tokens" ADD CONSTRAINT "hb2_admin_login_tokens_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_admin_login_tokens" ADD CONSTRAINT "hb2_admin_login_tokens_token_hash_key" UNIQUE (token_hash);
+
+ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_sessions_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_sessions_session_hash_key" UNIQUE (session_hash);
+
+ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_applicant_documents_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_applicant_documents_storage_path_key" UNIQUE (storage_path);
+
+ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessions_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessions_session_hash_key" UNIQUE (session_hash);
+
+ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_email_normalized_key" UNIQUE (email_normalized);
+
+ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_application_events" ADD CONSTRAINT "hb2_application_events_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_id_applicant_unique" UNIQUE (id, applicant_id);
+
+ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_audit_logs" ADD CONSTRAINT "hb2_audit_logs_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_consents" ADD CONSTRAINT "hb2_consents_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_follow_ups" ADD CONSTRAINT "hb2_follow_ups_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_jobs" ADD CONSTRAINT "hb2_jobs_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_tokens_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_tokens_token_hash_key" UNIQUE (token_hash);
+
+ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_applicant_opportunity_unique" UNIQUE (applicant_id, opportunity_id);
+
+ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_owner_key_unique" UNIQUE NULLS NOT DISTINCT (owner_type, owner_id, memory_type, key);
+
+ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_source_url_key" UNIQUE (source_url);
+
+ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_application_id_key" UNIQUE (application_id);
+
+ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_idempotency_key_key" UNIQUE (idempotency_key);
+
+ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_rate_limits" ADD CONSTRAINT "hb2_rate_limits_pkey" PRIMARY KEY (scope, key_hash, window_start);
+
+ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_saved_opportunities" ADD CONSTRAINT "hb2_saved_opportunities_pkey" PRIMARY KEY (applicant_id, opportunity_id);
+
+ALTER TABLE public."hb2_settings" ADD CONSTRAINT "hb2_settings_pkey" PRIMARY KEY (key);
+
+ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_name_key" UNIQUE (name);
+
+ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_pkey" PRIMARY KEY (id);
+
+ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_allowlist_avatar_url_check" CHECK (avatar_url IS NULL OR avatar_url ~ '^https://'::text AND length(avatar_url) <= 2048);
+
+ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_allowlist_display_name_check" CHECK (display_name IS NULL OR length(display_name) <= 120);
 
 ALTER TABLE public."hb2_admin_allowlist" ADD CONSTRAINT "hb2_admin_email_check" CHECK (email_normalized = lower(email_normalized) AND POSITION(('@'::text) IN (email_normalized)) > 1);
 
@@ -457,29 +492,11 @@ ALTER TABLE public."hb2_admin_login_tokens" ADD CONSTRAINT "hb2_admin_login_toke
 
 ALTER TABLE public."hb2_admin_login_tokens" ADD CONSTRAINT "hb2_admin_login_token_purpose_check" CHECK (purpose = 'admin_set_password'::text);
 
-ALTER TABLE public."hb2_admin_login_tokens" ADD CONSTRAINT "hb2_admin_login_tokens_pkey" PRIMARY KEY (id);
-
-ALTER TABLE public."hb2_admin_login_tokens" ADD CONSTRAINT "hb2_admin_login_tokens_token_hash_key" UNIQUE (token_hash);
-
 ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_session_expiry_check" CHECK (expires_at > created_at);
 
 ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_session_hash_check" CHECK (session_hash ~ '^[0-9a-f]{64}$'::text);
 
 ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_session_ip_hash_check" CHECK (ip_hash IS NULL OR ip_hash ~ '^[0-9a-f]{64}$'::text);
-
-ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_sessions_admin_id_fkey" FOREIGN KEY (admin_id) REFERENCES hb2_admin_allowlist(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_sessions_pkey" PRIMARY KEY (id);
-
-ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_sessions_session_hash_key" UNIQUE (session_hash);
-
-ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_applicant_documents_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_applicant_documents_pkey" PRIMARY KEY (id);
-
-ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_applicant_documents_storage_path_key" UNIQUE (storage_path);
-
-ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_documents_application_owner_fk" FOREIGN KEY (application_id, applicant_id) REFERENCES hb2_applications(id, applicant_id) ON DELETE RESTRICT;
 
 ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_documents_bucket_check" CHECK (storage_bucket = 'hb2-private-documents'::text);
 
@@ -499,12 +516,6 @@ ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessio
 
 ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_session_ip_hash_check" CHECK (ip_hash IS NULL OR ip_hash ~ '^[0-9a-f]{64}$'::text);
 
-ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessions_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessions_pkey" PRIMARY KEY (id);
-
-ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessions_session_hash_key" UNIQUE (session_hash);
-
 ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicant_password_complete_check" CHECK (password_hash IS NULL AND password_salt IS NULL AND password_updated_at IS NULL OR password_hash IS NOT NULL AND password_salt IS NOT NULL AND password_updated_at IS NOT NULL);
 
 ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicant_password_hash_check" CHECK (password_hash IS NULL OR password_hash ~ '^pbkdf2-sha256\$[0-9]{4,7}\$[0-9a-f]{64}$'::text);
@@ -521,25 +532,15 @@ ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_daily_limit_c
 
 ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_email_check" CHECK (email_normalized = lower(email_normalized) AND POSITION(('@'::text) IN (email_normalized)) > 1);
 
-ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_email_normalized_key" UNIQUE (email_normalized);
-
 ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_full_auto_auth_check" CHECK (application_mode <> 'full_automation'::text OR full_automation_authorized_at IS NOT NULL);
 
 ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_mode_check" CHECK (application_mode = ANY (ARRAY['review_first'::text, 'full_automation'::text]));
 
 ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_name_check" CHECK (length(TRIM(BOTH FROM full_name)) > 0);
 
-ALTER TABLE public."hb2_applicants" ADD CONSTRAINT "hb2_applicants_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_application_events" ADD CONSTRAINT "hb2_application_events_actor_check" CHECK (actor = ANY (ARRAY['applicant'::text, 'admin'::text, 'system'::text]));
 
-ALTER TABLE public."hb2_application_events" ADD CONSTRAINT "hb2_application_events_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_application_events" ADD CONSTRAINT "hb2_application_events_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_application_events" ADD CONSTRAINT "hb2_application_events_type_check" CHECK (event_type = ANY (ARRAY['created'::text, 'content_updated'::text, 'approval_requested'::text, 'approved'::text, 'rejected'::text, 'queued'::text, 'send_claimed'::text, 'send_blocked'::text, 'sent'::text, 'send_failed'::text, 'expired'::text, 'withdrawn'::text]));
-
-ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
 
 ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_approval_pair_check" CHECK (approval_status <> 'approved'::text OR approved_at IS NOT NULL AND approved_content_hash IS NOT NULL);
 
@@ -549,17 +550,11 @@ ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_approved_
 
 ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_content_hash_check" CHECK (content_hash IS NULL OR content_hash ~ '^[0-9a-f]{64}$'::text);
 
-ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_id_applicant_unique" UNIQUE (id, applicant_id);
-
 ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_mode_check" CHECK (mode = ANY (ARRAY['review_first'::text, 'full_automation'::text]));
-
-ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE RESTRICT;
 
 ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_outcome_check" CHECK (outcome IS NULL OR (outcome = ANY (ARRAY['interview'::text, 'rejected'::text, 'offer'::text, 'no_response'::text])));
 
 ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_outcome_pair_check" CHECK (outcome IS NULL AND outcome_recorded_at IS NULL OR outcome IS NOT NULL AND outcome_recorded_at IS NOT NULL);
-
-ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_review_approval_check" CHECK (mode <> 'review_first'::text OR (status <> ALL (ARRAY['queued'::text, 'sending'::text, 'sent'::text])) OR approval_status = 'approved'::text);
 
@@ -571,15 +566,9 @@ ALTER TABLE public."hb2_audit_logs" ADD CONSTRAINT "hb2_audit_actor_type_check" 
 
 ALTER TABLE public."hb2_audit_logs" ADD CONSTRAINT "hb2_audit_ip_hash_check" CHECK (ip_hash IS NULL OR ip_hash ~ '^[0-9a-f]{64}$'::text);
 
-ALTER TABLE public."hb2_audit_logs" ADD CONSTRAINT "hb2_audit_logs_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_audit_logs" ADD CONSTRAINT "hb2_audit_target_hash_check" CHECK (target_id_hash IS NULL OR target_id_hash ~ '^[0-9a-f]{64}$'::text);
 
-ALTER TABLE public."hb2_consents" ADD CONSTRAINT "hb2_consents_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
 ALTER TABLE public."hb2_consents" ADD CONSTRAINT "hb2_consents_ip_hash_check" CHECK (ip_hash IS NULL OR ip_hash ~ '^[0-9a-f]{64}$'::text);
-
-ALTER TABLE public."hb2_consents" ADD CONSTRAINT "hb2_consents_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_consents" ADD CONSTRAINT "hb2_consents_type_check" CHECK (consent_type = ANY (ARRAY['ai_processing'::text, 'opportunity_matching'::text, 'profile_analysis'::text, 'full_automation'::text]));
 
@@ -589,25 +578,15 @@ ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_confirmed_proof_c
 
 ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_fact_key_check" CHECK (fact_key = ANY (ARRAY['deadline'::text, 'apply_url'::text, 'apply_email'::text, 'eligibility'::text, 'funding'::text, 'org_name'::text, 'logo'::text, 'requirements'::text]));
 
-ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE SET NULL;
-
-ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_quote_check" CHECK (quote IS NULL OR length(quote) <= 500);
 
 ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_quote_hash_check" CHECK (quote_hash IS NULL OR quote_hash ~ '^[0-9a-f]{64}$'::text);
-
-ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_run_id_fkey" FOREIGN KEY (run_id) REFERENCES hb2_research_runs(id) ON DELETE SET NULL;
 
 ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_source_url_check" CHECK (source_url IS NULL OR source_url ~ '^https://'::text);
 
 ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_verdict_check" CHECK (verdict = ANY (ARRAY['pending'::text, 'confirmed'::text, 'contradicted'::text, 'unverifiable'::text]));
 
-ALTER TABLE public."hb2_follow_ups" ADD CONSTRAINT "hb2_follow_ups_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE CASCADE;
-
 ALTER TABLE public."hb2_follow_ups" ADD CONSTRAINT "hb2_follow_ups_kind_check" CHECK (kind = ANY (ARRAY['check_in'::text, 'thank_you'::text, 'outcome_ask'::text]));
-
-ALTER TABLE public."hb2_follow_ups" ADD CONSTRAINT "hb2_follow_ups_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_follow_ups" ADD CONSTRAINT "hb2_follow_ups_sent_check" CHECK (sent_at IS NULL OR status = 'done'::text);
 
@@ -625,8 +604,6 @@ ALTER TABLE public."hb2_jobs" ADD CONSTRAINT "hb2_jobs_max_attempts_check" CHECK
 
 ALTER TABLE public."hb2_jobs" ADD CONSTRAINT "hb2_jobs_payload_check" CHECK (jsonb_typeof(payload) = 'object'::text);
 
-ALTER TABLE public."hb2_jobs" ADD CONSTRAINT "hb2_jobs_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_jobs" ADD CONSTRAINT "hb2_jobs_status_check" CHECK (status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'dead'::text]));
 
 ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_token_expiry_check" CHECK (expires_at > created_at);
@@ -638,20 +615,6 @@ ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_token_ip_hash_ch
 ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_token_lifecycle_check" CHECK (NOT (consumed_at IS NOT NULL AND invalidated_at IS NOT NULL));
 
 ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_token_purpose_check" CHECK (purpose = 'set_password'::text);
-
-ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_tokens_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_tokens_pkey" PRIMARY KEY (id);
-
-ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_tokens_token_hash_key" UNIQUE (token_hash);
-
-ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_applicant_opportunity_unique" UNIQUE (applicant_id, opportunity_id);
-
-ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_reasons_check" CHECK (jsonb_typeof(reasons) = 'array'::text);
 
@@ -665,25 +628,13 @@ ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_key_check" CHECK 
 
 ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_memory_type_check" CHECK (memory_type = ANY (ARRAY['preference'::text, 'outcome'::text, 'pattern'::text, 'fact'::text]));
 
-ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_owner_key_unique" UNIQUE NULLS NOT DISTINCT (owner_type, owner_id, memory_type, key);
-
 ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_owner_pair_check" CHECK (owner_type = 'system'::text AND owner_id IS NULL OR owner_type <> 'system'::text AND owner_id IS NOT NULL);
 
 ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_owner_type_check" CHECK (owner_type = ANY (ARRAY['applicant'::text, 'organization'::text, 'source'::text, 'system'::text]));
 
-ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_memories" ADD CONSTRAINT "hb2_memories_source_check" CHECK (source = ANY (ARRAY['explicit'::text, 'inferred'::text, 'system'::text]));
 
-ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE SET NULL;
-
 ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_kind_check" CHECK (kind = ANY (ARRAY['match_found'::text, 'deadline_reminder'::text, 'follow_up_due'::text, 'outcome_check'::text, 'application_update'::text]));
-
-ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE SET NULL;
-
-ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_title_check" CHECK (length(TRIM(BOTH FROM title)) > 0);
 
@@ -697,31 +648,17 @@ ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_funding
 
 ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_logo_url_check" CHECK (logo_url IS NULL OR logo_url ~ '^https://'::text AND length(logo_url) <= 2048);
 
-ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_source_hash_check" CHECK (source_content_hash IS NULL OR source_content_hash ~ '^[0-9a-f]{64}$'::text);
 
-ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_source_id_fkey" FOREIGN KEY (source_id) REFERENCES hb2_sources(id) ON DELETE RESTRICT;
-
 ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_source_url_check" CHECK (source_url ~ '^https?://'::text);
-
-ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_source_url_key" UNIQUE (source_url);
 
 ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_status_check" CHECK (status = ANY (ARRAY['draft'::text, 'published'::text, 'expired'::text, 'withdrawn'::text]));
 
 ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_template_version_check" CHECK (template_version >= 1);
 
-ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_application_id_key" UNIQUE (application_id);
-
 ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_attempts_check" CHECK (attempts >= 0);
 
-ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_idempotency_key_key" UNIQUE (idempotency_key);
-
 ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_max_attempts_check" CHECK (max_attempts > 0);
-
-ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_provider_check" CHECK (provider = 'brevo'::text);
 
@@ -735,8 +672,6 @@ ALTER TABLE public."hb2_rate_limits" ADD CONSTRAINT "hb2_rate_limit_hash_check" 
 
 ALTER TABLE public."hb2_rate_limits" ADD CONSTRAINT "hb2_rate_limit_scope_check" CHECK (scope ~ '^[a-z0-9_]{1,64}$'::text);
 
-ALTER TABLE public."hb2_rate_limits" ADD CONSTRAINT "hb2_rate_limits_pkey" PRIMARY KEY (scope, key_hash, window_start);
-
 ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_budget_check" CHECK (jsonb_typeof(budget) = 'object'::text);
 
 ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_cost_check" CHECK (cost_estimate_usd >= 0::numeric);
@@ -744,8 +679,6 @@ ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_cost_ch
 ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_counters_check" CHECK (model_calls >= 0 AND fetch_count >= 0 AND evidence_count >= 0 AND draft_count >= 0);
 
 ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_goal_check" CHECK (length(TRIM(BOTH FROM goal)) > 0 AND length(goal) <= 500);
-
-ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_pkey" PRIMARY KEY (id);
 
 ALTER TABLE public."hb2_research_runs" ADD CONSTRAINT "hb2_research_runs_plan_check" CHECK (jsonb_typeof(plan) = 'object'::text);
 
@@ -761,11 +694,7 @@ ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_dedup
 
 ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_payload_check" CHECK (jsonb_typeof(payload) = 'object'::text);
 
-ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_result_check" CHECK (jsonb_typeof(result) = 'object'::text);
-
-ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_run_id_fkey" FOREIGN KEY (run_id) REFERENCES hb2_research_runs(id) ON DELETE CASCADE;
 
 ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_status_check" CHECK (status = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text, 'failed'::text, 'skipped'::text]));
 
@@ -773,23 +702,55 @@ ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_step_
 
 ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_time_order_check" CHECK (finished_at IS NULL OR started_at IS NULL OR finished_at >= started_at);
 
-ALTER TABLE public."hb2_saved_opportunities" ADD CONSTRAINT "hb2_saved_opportunities_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_saved_opportunities" ADD CONSTRAINT "hb2_saved_opportunities_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE CASCADE;
-
-ALTER TABLE public."hb2_saved_opportunities" ADD CONSTRAINT "hb2_saved_opportunities_pkey" PRIMARY KEY (applicant_id, opportunity_id);
-
 ALTER TABLE public."hb2_settings" ADD CONSTRAINT "hb2_settings_key_check" CHECK (key ~ '^[a-z0-9_]{1,64}$'::text);
-
-ALTER TABLE public."hb2_settings" ADD CONSTRAINT "hb2_settings_pkey" PRIMARY KEY (key);
 
 ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_base_url_check" CHECK (base_url IS NULL OR base_url ~ '^https?://'::text);
 
-ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_name_key" UNIQUE (name);
-
-ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_pkey" PRIMARY KEY (id);
-
 ALTER TABLE public."hb2_sources" ADD CONSTRAINT "hb2_sources_type_check" CHECK (source_type = ANY (ARRAY['website'::text, 'rss'::text, 'api'::text, 'manual'::text]));
+
+ALTER TABLE public."hb2_admin_sessions" ADD CONSTRAINT "hb2_admin_sessions_admin_id_fkey" FOREIGN KEY (admin_id) REFERENCES hb2_admin_allowlist(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_applicant_documents_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_applicant_documents" ADD CONSTRAINT "hb2_documents_application_owner_fk" FOREIGN KEY (application_id, applicant_id) REFERENCES hb2_applications(id, applicant_id) ON DELETE RESTRICT;
+
+ALTER TABLE public."hb2_applicant_sessions" ADD CONSTRAINT "hb2_applicant_sessions_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_application_events" ADD CONSTRAINT "hb2_application_events_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_applications" ADD CONSTRAINT "hb2_applications_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE RESTRICT;
+
+ALTER TABLE public."hb2_consents" ADD CONSTRAINT "hb2_consents_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE SET NULL;
+
+ALTER TABLE public."hb2_evidence" ADD CONSTRAINT "hb2_evidence_run_id_fkey" FOREIGN KEY (run_id) REFERENCES hb2_research_runs(id) ON DELETE SET NULL;
+
+ALTER TABLE public."hb2_follow_ups" ADD CONSTRAINT "hb2_follow_ups_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_login_tokens" ADD CONSTRAINT "hb2_login_tokens_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_matches" ADD CONSTRAINT "hb2_matches_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE SET NULL;
+
+ALTER TABLE public."hb2_notifications" ADD CONSTRAINT "hb2_notifications_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE SET NULL;
+
+ALTER TABLE public."hb2_opportunities" ADD CONSTRAINT "hb2_opportunities_source_id_fkey" FOREIGN KEY (source_id) REFERENCES hb2_sources(id) ON DELETE RESTRICT;
+
+ALTER TABLE public."hb2_outbox" ADD CONSTRAINT "hb2_outbox_application_id_fkey" FOREIGN KEY (application_id) REFERENCES hb2_applications(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_research_steps" ADD CONSTRAINT "hb2_research_steps_run_id_fkey" FOREIGN KEY (run_id) REFERENCES hb2_research_runs(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_saved_opportunities" ADD CONSTRAINT "hb2_saved_opportunities_applicant_id_fkey" FOREIGN KEY (applicant_id) REFERENCES hb2_applicants(id) ON DELETE CASCADE;
+
+ALTER TABLE public."hb2_saved_opportunities" ADD CONSTRAINT "hb2_saved_opportunities_opportunity_id_fkey" FOREIGN KEY (opportunity_id) REFERENCES hb2_opportunities(id) ON DELETE CASCADE;
 
 CREATE INDEX hb2_admin_login_tokens_email_live_idx ON public.hb2_admin_login_tokens USING btree (email_normalized) WHERE ((consumed_at IS NULL) AND (invalidated_at IS NULL));
 
