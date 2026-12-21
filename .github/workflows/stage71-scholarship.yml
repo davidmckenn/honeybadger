@@ -48,3 +48,7 @@ jobs:
       - name: Run Stage 72 current-build safety regression
         working-directory: worker
         run: node test-stage72.mjs
+
+      - name: Verify static assets and PWA files
+        working-directory: worker
+        run: node test-assets.mjs
