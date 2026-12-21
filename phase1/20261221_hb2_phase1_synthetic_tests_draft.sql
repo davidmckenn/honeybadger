@@ -79,6 +79,31 @@ BEGIN
     RAISE EXCEPTION 'One or more HB2 functions are SECURITY DEFINER';
   END IF;
 
+  -- Inspect explicit ACL entries as well as effective role privileges.
+  IF EXISTS (
+    SELECT 1
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid=c.relnamespace
+      CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+     WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'hb2_%'
+       AND a.grantee=0
+  ) THEN
+    RAISE EXCEPTION 'PUBLIC has an explicit HB2 table ACL entry';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid=c.relnamespace
+      CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+     WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'hb2_%'
+       AND a.grantee NOT IN (
+         c.relowner,
+         (SELECT oid FROM pg_roles WHERE rolname='service_role')
+       )
+  ) THEN
+    RAISE EXCEPTION 'Unexpected direct grantee found on an HB2 table';
+  END IF;
+
   FOR v_name IN
     SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
      WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'hb2_%'
@@ -86,16 +111,59 @@ BEGIN
     IF has_table_privilege('anon', format('public.%I',v_name), 'SELECT')
        OR has_table_privilege('authenticated', format('public.%I',v_name), 'SELECT')
        OR has_table_privilege('anon', format('public.%I',v_name), 'INSERT')
-       OR has_table_privilege('authenticated', format('public.%I',v_name), 'INSERT') THEN
+       OR has_table_privilege('authenticated', format('public.%I',v_name), 'INSERT')
+       OR has_table_privilege('anon', format('public.%I',v_name), 'UPDATE')
+       OR has_table_privilege('authenticated', format('public.%I',v_name), 'UPDATE')
+       OR has_table_privilege('anon', format('public.%I',v_name), 'DELETE')
+       OR has_table_privilege('authenticated', format('public.%I',v_name), 'DELETE')
+       OR has_table_privilege('anon', format('public.%I',v_name), 'TRUNCATE')
+       OR has_table_privilege('authenticated', format('public.%I',v_name), 'TRUNCATE')
+       OR has_table_privilege('anon', format('public.%I',v_name), 'REFERENCES')
+       OR has_table_privilege('authenticated', format('public.%I',v_name), 'REFERENCES')
+       OR has_table_privilege('anon', format('public.%I',v_name), 'TRIGGER')
+       OR has_table_privilege('authenticated', format('public.%I',v_name), 'TRIGGER') THEN
       RAISE EXCEPTION 'Client role unexpectedly has table access: %', v_name;
     END IF;
     IF NOT has_table_privilege('service_role', format('public.%I',v_name), 'SELECT')
        OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'INSERT')
        OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'UPDATE')
-       OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'DELETE') THEN
+       OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'DELETE')
+       OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'TRUNCATE')
+       OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'REFERENCES')
+       OR NOT has_table_privilege('service_role', format('public.%I',v_name), 'TRIGGER') THEN
       RAISE EXCEPTION 'service_role is missing expected table privileges: %', v_name;
     END IF;
   END LOOP;
+
+  -- PUBLIC must not have explicit EXECUTE ACLs; only owner and service_role
+  -- may appear as direct grantees for the four HB2 functions.
+  IF EXISTS (
+    SELECT 1
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+     WHERE n.nspname='public'
+       AND p.proname IN ('hb2_increment_rate_limit','hb2_consume_login_token',
+                         'hb2_claim_send_slot','hb2_cleanup_expired_artifacts')
+       AND a.grantee=0
+  ) THEN
+    RAISE EXCEPTION 'PUBLIC has an explicit HB2 function ACL entry';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+     WHERE n.nspname='public'
+       AND p.proname IN ('hb2_increment_rate_limit','hb2_consume_login_token',
+                         'hb2_claim_send_slot','hb2_cleanup_expired_artifacts')
+       AND a.grantee NOT IN (
+         p.proowner,
+         (SELECT oid FROM pg_roles WHERE rolname='service_role')
+       )
+  ) THEN
+    RAISE EXCEPTION 'Unexpected direct grantee found on an HB2 function';
+  END IF;
 
   -- Check EXECUTE privileges for all four functions, not only one representative.
   IF has_function_privilege('anon','public.hb2_increment_rate_limit(text,text,timestamp with time zone)','EXECUTE')
