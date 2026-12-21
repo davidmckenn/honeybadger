@@ -58,3 +58,16 @@ Reasons:
 - No PR merge, draft-to-ready transition, or branch promotion.
 
 Next safe work: reconcile the actual production HB2 schema with the approved spec and the Worker contract, then complete a dedicated staging deployment and test plan. Any production change requires a separately reviewed exact artifact and explicit approval.
+
+
+## Addendum — deployed Worker source compatibility check (2026-12-21)
+
+A read-only download of the deployed Worker module was inspected in memory. The returned source payload was partial, so this is a bounded finding rather than a complete source-to-schema audit.
+
+- The deployed module declares `BUILD_STAGE = 70`.
+- Its header documents Stage 70 and earlier product behavior, while Stage 71 scholarship-only safeguards are in the separate draft PR and are not shown as deployed by this source snapshot.
+- The inspected module references `hb2_claim_send_slot` and `hb2_increment_rate_limit`; its source header describes the claim-first send pipeline, global send cap 0, and applicant approval gates.
+- The live production database has these referenced functions among its five HB2 functions.
+- The returned source content was incomplete for a full table/RPC/binding inventory. A complete source retrieval and line-by-line contract map remains required before staging or production deployment.
+
+This strengthens the release NO-GO: the currently deployed Worker is Stage 70, not the Stage 71 scholarship-only candidate. No Worker source, secret, setting, deployment, route, schedule, or traffic was changed.
