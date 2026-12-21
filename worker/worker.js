@@ -13372,11 +13372,11 @@ async function adminSourcePoolPage(env, url, admin) {
       : "Source pool";
     const content = `
       <h1>${escapeHtml(heading)}</h1>
-      <p class="lede">Pick from ${SOURCE_POOL.length} verified opportunity
+      <p class="lede">Pick from ${SOURCE_POOL.length} curated opportunity
         sources — government institutions, NGOs and UN agencies, private
-        companies, universities and aggregators, worldwide. Choose a
-        category (Jobs, Scholarships, Grants, Fellowships, Internships,
-        Training, Admissions) and a sector. Adding one puts it in your
+        foundations, universities and aggregators, worldwide. Choose one of
+        the three supported categories or browse mixed feeds, where every
+        item must be individually classified. Adding a source puts it in your
         <a href="/admin/sources">Sources</a> list
         <strong>inactive</strong>, with terms and robots review still to
         record and auto-publish off. Nothing is crawled until you review
