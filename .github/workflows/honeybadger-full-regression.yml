@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for test_file in $(printf '%s\\n' test-stage*.mjs | sort -V); do
+          for test_file in $(printf '%s\n' test-stage*.mjs | sort -V); do
             echo "::group::${test_file}"
             node "${test_file}"
             echo "::endgroup::"
