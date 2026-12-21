@@ -796,10 +796,8 @@ check("rewrite agent: institution logo attached",
 const copiedAward = db.hb2_opportunities.find(
   (o) => o.title === "Copied Criteria Award",
 );
-check("rewrite agent: copied template sentence dropped",
-  Boolean(copiedAward) && copiedAward.eligibility === null);
-check("rewrite agent: unevidenced funding nulled",
-  copiedAward.funding_type === null);
+check("rewrite agent: copied criteria candidate without scholarship evidence rejected",
+  !copiedAward);
 check("rewrite agent: no email sent, cap untouched",
   brevoCalls.length === 0 && capValue() === 0);
 
