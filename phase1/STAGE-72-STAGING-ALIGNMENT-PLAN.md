@@ -107,3 +107,19 @@ This preparation does not authorize or perform SQL DDL/DML, seed insertion, Stor
 - Remaining blockers: stale-claim recovery mismatch; daily-cap counting decision before any positive cap; not_found event wording clarification; parser/linter validation; two-session concurrency tests; legacy baseline comparison; separate seed/bucket and staging Worker isolation plans.
 
 No SQL was executed and no database, Storage, Worker, secret, or deployment was changed during this review.
+
+
+### 72C — Read-only production readiness audit (2026-12-21)
+
+A separate read-only audit is recorded in `phase1/STAGE-72C-READONLY-PRODUCTION-READINESS-AUDIT.md`.
+
+Key release findings:
+- Stage 71 PR #1 remains open/draft. Its latest inspected Actions run passed Worker syntax and 20 Stage 71 scholarship-scope checks only; this is not proof that the inherited Stage 2–70 suite passes.
+- Stage 72 PR #2 remains open/draft. No Actions runs or combined status checks were returned for its inspected head commit.
+- Existing Cloudflare Worker `honeybadger-api` is deployed with one version receiving 100% traffic. This is an existing deployment, not proof Stage 71/72 is deployed.
+- Staging is healthy but has zero HB2 tables/functions.
+- Production is healthy and currently has 25 HB2 tables and five HB2 functions, versus the Phase 1 draft's exact 16 tables/four functions. All 25 production HB2 tables have RLS enabled; zero HB2 policies were found.
+- Production global daily send cap remains numeric zero.
+- The production schema mismatch makes the current Phase 1 draft unsafe to apply to production as-is.
+
+**Release decision: NO-GO.** Do not merge/promote Stage 71, execute the Phase 1 draft against production, or change Worker traffic until the schema/Worker contract is reconciled and the outstanding release gates are satisfied. The audit used read-only catalog queries and did not modify either database or the deployed Worker.
