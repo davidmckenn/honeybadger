@@ -10,7 +10,10 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'hb2_%') THEN
     RAISE EXCEPTION 'HB2 staging baseline aborted: an hb2_* function already exists; reconcile instead of overwriting';
   END IF;
-END $$;
+  IF EXISTS (SELECT 1 FROM storage.buckets WHERE id LIKE 'hb2-%') THEN
+    RAISE EXCEPTION 'HB2 staging baseline aborted: an hb2-* storage bucket already exists; reconcile instead of overwriting';
+  END IF;
+END $;
 
 CREATE TABLE public."hb2_admin_allowlist" (
   "id" uuid DEFAULT gen_random_uuid() NOT NULL,
