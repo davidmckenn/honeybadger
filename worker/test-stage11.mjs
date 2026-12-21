@@ -816,17 +816,17 @@ check("post: page in left nav with template fields",
   r.text.includes('name="logo_file"'));
 const postValues = {
   csrf_token: postAdmin.csrf,
-  title: "Manual Synthetic Fellowship",
+  title: "Manual Synthetic Scholarship",
   organization: "Manual Institute",
-  category: "fellowship",
+  category: "scholarship",
   source_id: sourceId(),
-  source_url: "https://example.org/fellowships/manual",
-  application_email: "fellows@example.org",
+  source_url: "https://example.org/scholarships/manual",
+  application_email: "scholarships@example.org",
   application_url: "",
   country_code: "SL",
   location_text: "Freetown",
   deadline_at: daysFromNow(20).toISOString().slice(0, 16),
-  rewritten_summary: "A manually posted synthetic fellowship summary.",
+  rewritten_summary: "A manually posted synthetic scholarship summary.",
   eligibility: "Synthetic researchers may apply.",
   benefits: "A stipend is included.",
   requirements: "Research experience is expected.",
@@ -858,7 +858,7 @@ r = await call("/admin/post-opportunity", {
   formData: publishForm,
 });
 const manual = db.hb2_opportunities.find(
-  (o) => o.title === "Manual Synthetic Fellowship",
+  (o) => o.title === "Manual Synthetic Scholarship",
 );
 check("post: publish to homepage with uploaded logo",
   r.response.status === 303 &&
@@ -870,13 +870,13 @@ check("post: publish to homepage with uploaded logo",
     key.startsWith("hb2-public-assets/logos/")));
 r = await call("/");
 check("post: published opportunity appears on homepage",
-  r.text.includes("Manual Synthetic Fellowship"));
+  r.text.includes("Manual Synthetic Scholarship"));
 r = await call("/admin/post-opportunity", {
   headers: postAdmin.headers,
   form: {
     ...postValues,
-    title: "Incomplete Manual Role",
-    source_url: "https://example.org/fellowships/incomplete",
+    title: "Incomplete Manual Scholarship",
+    source_url: "https://example.org/scholarships/incomplete",
     application_email: "",
     rewritten_summary: "",
     intent: "publish",
@@ -884,7 +884,7 @@ r = await call("/admin/post-opportunity", {
 });
 check("post: publish validation mirrors publish rules",
   r.response.status === 400 &&
-  !db.hb2_opportunities.some((o) => o.title === "Incomplete Manual Role"));
+  !db.hb2_opportunities.some((o) => o.title === "Incomplete Manual Scholarship"));
 
 // --- AI admins removed (Stage 12): single human admin -------------------------
 
@@ -947,10 +947,10 @@ r = await call("/admin/post-opportunity", {
     csrf_token: degradedAuth.csrf,
     title: "Degraded Manual Draft",
     organization: "Degraded Institute",
-    category: "grant",
+    category: "scholarship",
     source_id: sourceId(),
-    source_url: "https://example.org/grants/degraded",
-    application_email: "grants@example.org",
+    source_url: "https://example.org/scholarships/degraded",
+    application_email: "scholarships@example.org",
     rewritten_summary: "A degraded-mode synthetic draft.",
     eligibility: "This template text cannot store yet.",
     funding_type: "fully_funded",
@@ -977,7 +977,7 @@ check("daily scan: system automation only, no agent_task jobs",
   capValue() === 0);
 
 const rewriteTarget = seedOpportunity({
-  title: "Rewrite Target Grant", category: "grant", status: "draft",
+  title: "Rewrite Target Scholarship", category: "scholarship", status: "draft",
   published_at: null, rewritten_summary: null,
 });
 aiResponder = () => ({
