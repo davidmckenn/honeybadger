@@ -885,7 +885,7 @@ check("hook: application_sent notification + memory/outcome jobs",
 await cron("*/1 * * * *");
 check("memory agent: applied categories remembered (inferred)",
   db.hb2_memories.some((m) => m.owner_id === sender.id &&
-    m.key === "applied_categories" && m.value.counts.job === 1 &&
+    m.key === "applied_categories" && m.value.counts.scholarship === 1 &&
     m.source === "inferred"));
 
 // Follow-up due with AI draft (consent present).
