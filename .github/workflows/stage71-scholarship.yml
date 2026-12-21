@@ -45,15 +45,27 @@ jobs:
         working-directory: worker
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           count=0
+          failures=0
+          failed_files=()
           for test_file in test-stage*.mjs test-assets.mjs; do
             if [[ -f "$test_file" ]]; then
               echo "::group::${test_file}"
-              node "$test_file"
+              if node "$test_file"; then
+                echo "SUITE PASS: $test_file"
+              else
+                echo "SUITE FAIL: $test_file"
+                failures=$((failures + 1))
+                failed_files+=("$test_file")
+              fi
               echo "::endgroup::"
               count=$((count + 1))
             fi
           done
+          echo "Executed $count test files; failed suites: $failures."
+          if (( failures > 0 )); then
+            printf 'Failed suites: %s\n' "${failed_files[*]}"
+            exit 1
+          fi
           test "$count" -ge 60
-          echo "Executed $count test files."
