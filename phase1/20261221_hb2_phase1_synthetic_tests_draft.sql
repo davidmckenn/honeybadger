@@ -9,6 +9,8 @@ DECLARE
   v_table_count integer;
   v_function_count integer;
   v_bad_rls integer;
+  v_policy_count integer;
+  v_non_invoker_count integer;
   v_name text;
   v_applicant uuid;
   v_applicant_paused uuid;
@@ -54,6 +56,23 @@ BEGIN
      AND c.relrowsecurity IS NOT TRUE;
   IF v_bad_rls <> 0 THEN
     RAISE EXCEPTION 'RLS is not enabled on % HB2 tables', v_bad_rls;
+  END IF;
+
+  SELECT count(*) INTO v_policy_count
+    FROM pg_policies
+   WHERE schemaname='public' AND tablename LIKE 'hb2_%';
+  IF v_policy_count <> 0 THEN
+    RAISE EXCEPTION 'Expected no HB2 RLS policies; found %', v_policy_count;
+  END IF;
+
+  SELECT count(*) INTO v_non_invoker_count
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='public'
+     AND p.proname IN ('hb2_increment_rate_limit','hb2_consume_login_token',
+                       'hb2_claim_send_slot','hb2_cleanup_expired_artifacts')
+     AND p.prosecdef IS TRUE;
+  IF v_non_invoker_count <> 0 THEN
+    RAISE EXCEPTION 'One or more HB2 functions are SECURITY DEFINER';
   END IF;
 
   FOR v_name IN
