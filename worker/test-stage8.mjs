@@ -561,12 +561,13 @@ function seedSource(overrides = {}) {
     created_at: daysFromNow(-3).toISOString(),
     updated_at: daysFromNow(-3).toISOString(),
     ...otherOverrides,
-    config: {
-      adapter: "rss",
-      feed_url: "https://jobs.example.org/feed.xml",
-      category_default: "scholarship",
-      ...(configOverrides ?? {}),
-    },
+    config: configOverrides
+      ? { category_default: "scholarship", ...configOverrides }
+      : {
+          adapter: "rss",
+          feed_url: "https://jobs.example.org/feed.xml",
+          category_default: "scholarship",
+        },
   };
   db.hb2_sources.push(source);
   return source;
@@ -748,7 +749,7 @@ async function main() {
       `<description>old</description></item>` +
       `<item><title><![CDATA[Nurse &amp; Midwife]]></title>` +
       `<link>https://jobs.example.org/jobs/nurse</link>` +
-      `<description><![CDATA[<p>RAWSECRET advert wording. Apply to nurse@health.example.org by ${deadlineIso}.</p>]]></description>` +
+      `<description><![CDATA[<p>Scholarship funding for eligible students. RAWSECRET advert wording. Apply to nurse@health.example.org by ${deadlineIso}.</p>]]></description>` +
       `<pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate></item>` +
       `<item><title>Nurse again</title><link>https://jobs.example.org/jobs/nurse</link>` +
       `<description>duplicate in feed</description></item>` +
