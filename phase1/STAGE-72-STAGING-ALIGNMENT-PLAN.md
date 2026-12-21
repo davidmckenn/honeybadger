@@ -95,3 +95,15 @@ After separately approved staging setup, run catalog/grant checks, then syntheti
 ## Explicit non-actions
 
 This preparation does not authorize or perform SQL DDL/DML, seed insertion, Storage bucket creation, Worker edits, secret changes, deployments, traffic shifts, applicant intake, emails, or external applications.
+
+
+### 72B fourth-pass progress — manual comparison and test corrections
+
+- Completed a manual inventory comparison of all 16 table column definitions, defaults, nullability, keys, foreign keys, CHECK constraints and indexes against HB2-PHASE1-SPEC-001. No omitted column or clear table-definition mismatch was identified in that pass.
+- Reviewed rollback order and its RESTRICT behavior; no rollback-order defect was identified.
+- Corrected a synthetic test that attempted two active applications for the same applicant/opportunity, which would violate the required partial unique index. The second application now uses a second synthetic opportunity.
+- Expanded synthetic tests for missing and non-numeric cap settings, unpublished opportunities, representative blocked-event recording, PUBLIC ACL entries, unexpected direct grantees, and the full table privilege set.
+- The corrected test file still has not been run. The manual schema comparison is not PostgreSQL syntax validation.
+- Remaining blockers: stale-claim recovery mismatch; daily-cap counting decision before any positive cap; not_found event wording clarification; parser/linter validation; two-session concurrency tests; legacy baseline comparison; separate seed/bucket and staging Worker isolation plans.
+
+No SQL was executed and no database, Storage, Worker, secret, or deployment was changed during this review.
