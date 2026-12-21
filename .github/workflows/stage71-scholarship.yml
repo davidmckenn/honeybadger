@@ -1,4 +1,4 @@
-name: HONEYBADGER Stage 71 checks
+name: HONEYBADGER Stage 71 full regression
 
 on:
   push:
@@ -7,33 +7,53 @@ on:
     paths:
       - "worker/**"
       - "README.md"
+      - ".github/workflows/**"
   pull_request:
     branches:
       - main
     paths:
       - "worker/**"
       - "README.md"
+      - ".github/workflows/**"
 
 permissions:
   contents: read
 
 concurrency:
-  group: honeybadger-stage71-${{ github.ref }}
+  group: honeybadger-stage71-full-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   validate:
-    name: Syntax and scholarship-scope regression
+    name: Full inherited regression and scholarship-scope checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
 
       - name: Check Worker syntax
         working-directory: worker
         run: node --check worker.js
 
-      - name: Run Stage 71 regression checks
+      - name: Run every inherited Stage 2–71 test suite
         working-directory: worker
-        run: node test-stage71.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          for test_file in test-stage*.mjs test-assets.mjs; do
+            if [[ -f "$test_file" ]]; then
+              echo "::group::${test_file}"
+              node "$test_file"
+              echo "::endgroup::"
+              count=$((count + 1))
+            fi
+          done
+          test "$count" -ge 60
+          echo "Executed $count test files."
