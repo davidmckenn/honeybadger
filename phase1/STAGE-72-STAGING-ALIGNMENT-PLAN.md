@@ -172,3 +172,43 @@ Key release findings:
 - Full comparison recorded in `phase1/STAGE-72K-STAGING-BASELINE-RECONCILIATION.md`.
 
 **Updated release status:** staging database baseline is aligned and the current Stage 71 candidate passes its curated CI checks. The separate `honeybadger-staging` Worker remains an older version 48 with legacy Jotform/publishable-key bindings; it is not the Stage 71 candidate and must not be overwritten until dedicated staging service-role and required Worker bindings are configured. Production Worker remains unchanged at Stage 70, production traffic unchanged, and the global send cap remains zero. No production release yet.
+
+
+
+### 72H — Production schema-only catalog snapshot
+- Captured full production catalog definitions for all 25 HB2 tables, 286 columns, 181 constraints, 74 indexes and five HB2 function bodies.
+- Captured RLS flags, function security/configuration, grants, policies, triggers, sequences and extension metadata.
+- Saved as `phase1/STAGE-72H-PRODUCTION-SCHEMA-CATALOG-SNAPSHOT.json.md`.
+- Non-executable evidence only; no applicant rows or secret values queried.
+
+### 72I — Production Storage security snapshot
+- Recorded both HB2 buckets and their visibility, file-size and MIME restrictions.
+- Confirmed no production Storage policies were returned for the inspected Storage schema.
+- Saved as `phase1/STAGE-72I-PRODUCTION-STORAGE-SECURITY-SNAPSHOT.md`.
+
+### 72J — Deployed Worker/database contract
+- Confirmed live Worker build marker is Stage 70, while Stage 71 remains a candidate.
+- Found 24 direct HB2 table references plus `hb2_rate_limits` through its RPC; all five HB2 functions and both bucket identifiers are referenced.
+- Found the live Worker has a Turnstile secret but no public site-key binding; current code bypassed verification when either was absent.
+- Recorded the existing production release blockers in `phase1/STAGE-72J-DEPLOYED-WORKER-DATABASE-CONTRACT-AND-RELEASE-BLOCKERS.md`.
+
+### 72K — Current release candidate and staging assessment
+- Stage 71 candidate added current-build regression coverage and a Turnstile partial-configuration fail-closed correction.
+- Current candidate CI passed Worker syntax, 20/20 Stage 71 scope tests, 25/25 Stage 72 current-build checks, and the static asset/PWA command (run #36).
+- Full historical milestone suite diagnostic reported 69 failing suites; historical tests contain earlier stage assertions and non-scholarship fixtures and are not a cumulative current-build gate.
+- Initial assessment incorrectly recorded staging as lacking HB2 objects; Stage 72L below supersedes that statement after a fresh live catalog comparison.
+
+### 72L — Staging parity and synthetic behavior tests
+- Fresh live inspection found the staging HB2 baseline had already been applied, with two new migration-history entries after the original 18 legacy entries.
+- Production/staging catalog comparison confirms exact parity for 25 tables/286 columns, 181 constraints, 74 index definitions, five function definitions, 50 table-grant sets, 10 function-grant sets, RLS flags, zero HB2 policies/triggers/sequences, and both HB2 bucket definitions.
+- Four legacy Storage policies remain scoped only to `hb-staging-private-documents`; none targets HB2 buckets.
+- Executed `phase1/STAGE-72K-STAGING-SYNTHETIC-TESTS.sql` in staging inside BEGIN/ROLLBACK. It completed without exception. Post-rollback checks confirmed cap 0 and zero persisted synthetic applicant/admin/opportunity rows.
+- Staging Supabase advisor has no HB2-specific SECURITY DEFINER exposure warning. Existing legacy `hb_*` function/Auth findings remain separate and untouched.
+- Existing Cloudflare `honeybadger-staging` Worker is a legacy Worker with no HB2 references and no service-role binding. Preserve it; a separate `honeybadger-api-staging` Worker is required.
+- Full results: `phase1/STAGE-72L-STAGING-PARITY-AND-SYNTHETIC-TEST-RESULTS.md`.
+
+### Current release gate
+- Production Worker remains Stage 70; no production deployment, traffic, binding, secret, database, Storage or migration changes were made.
+- Production and staging send cap remain 0.
+- Next: securely provision the staging service-role secret to a separate HB2 staging Worker, run staging API smoke and two-session concurrency tests, then review the exact production commit and Turnstile site-key binding.
+- No production promotion until the exact release commit and release plan receive explicit founder approval.
