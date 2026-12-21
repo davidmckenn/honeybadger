@@ -749,9 +749,9 @@ async function main() {
       `<description>old</description></item>` +
       `<item><title><![CDATA[Nurse &amp; Midwife]]></title>` +
       `<link>https://jobs.example.org/jobs/nurse</link>` +
-      `<description><![CDATA[<p>Scholarship funding for eligible students. RAWSECRET advert wording. Apply to nurse@health.example.org by ${deadlineIso}.</p>]]></description>` +
+      `<description><![CDATA[<p>Scholarship funding for eligible students. RAWSECRET advert wording. Apply to awards@health.example.org by ${deadlineIso}.</p>]]></description>` +
       `<pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate></item>` +
-      `<item><title>Nurse again</title><link>https://jobs.example.org/jobs/nurse</link>` +
+      `<item><title>Duplicate Scholarship</title><link>https://jobs.example.org/jobs/nurse</link>` +
       `<description>duplicate in feed</description></item>` +
       `<item><title>Insecure</title><link>http://jobs.example.org/jobs/http</link>` +
       `<description>http link</description></item>` +
@@ -760,19 +760,19 @@ async function main() {
   });
   aiResponder = () =>
     extraction({
-      title: "Global Scholarship Award",
-      application_email: "nurse@health.example.org",
+      title: "Global Scholarship & Bursary",
+      application_email: "awards@health.example.org",
       deadline_at: deadlineIso,
     });
   source = seedSource();
   await cron("23 */6 * * *");
   const nurse = db.hb2_opportunities.find((o) => o.source_url.endsWith("/nurse"));
   check("rss: CDATA/entities parsed, item inserted as draft by default",
-    Boolean(nurse) && nurse.title === "Global Scholarship Award" &&
+    Boolean(nurse) && nurse.title === "Global Scholarship & Bursary" &&
       nurse.status === "draft" && nurse.published_at === null);
   check("rss: deadline + email evidenced and stored",
     nurse.deadline_at.startsWith(deadlineIso) &&
-      nurse.application_email === "nurse@health.example.org");
+      nurse.application_email === "awards@health.example.org");
   check("rss: exact summary stored, excerpt hash kept (Stage 70)",
     /^[0-9a-f]{64}$/.test(nurse.source_content_hash) &&
       nurse.rewritten_summary.includes("RAWSECRET"));
