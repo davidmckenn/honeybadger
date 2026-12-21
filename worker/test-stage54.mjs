@@ -649,14 +649,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -717,7 +717,7 @@ const capValue = () =>
 import { readFileSync } from "node:fs";
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 const src54 = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 check("registry: greenhouse/lever/ashby + listingIdentity + notices",
   ["greenhouse", "lever", "ashby", "listingIdentity",

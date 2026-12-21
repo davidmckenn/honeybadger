@@ -591,14 +591,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -664,7 +664,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 const templated = seedOpportunity({
   title: "Synthetic Fully Funded Scholarship",
@@ -721,7 +721,7 @@ db.hb2_sources.push(feedSource);
 const copiedSentence =
   "Eligible candidates must hold a recognised first degree from an accredited university";
 const feedXml = `<?xml version="1.0"?><rss version="2.0"><channel><title>S</title>` +
-  `<item><title>Global Scholars Award</title>` +
+  `<item><title>Global Scholarship Award</title>` +
   `<link>https://example.org/scholarships/global</link>` +
   `<description>Eligibility: applicants must be graduates. Benefits: fully funded, tuition covered with a stipend. Requirements: a degree and references. How to apply: submit online or email apply@example.org by ${deadlineText}.</description></item>` +
   `<item><title>Copied Criteria Award</title>` +
@@ -737,7 +737,7 @@ externalRoutes.set("https://example.org/favicon.ico", {
 aiResponder = (prompt) => {
   if (prompt.includes("Global Scholars")) {
     return {
-      title: "Global Scholars Award",
+      title: "Global Scholarship Award",
       organization: "Example Institute",
       category: "scholarship",
       country_code: null,
@@ -778,7 +778,7 @@ r = await call("/admin/discovery/run", {
   form: { csrf_token: adminAuth.csrf, source_id: feedSource.id },
 });
 const globalAward = db.hb2_opportunities.find(
-  (o) => o.title === "Global Scholars Award",
+  (o) => o.title === "Global Scholarship Award",
 );
 check("rewrite agent: template fields extracted to draft",
   Boolean(globalAward) &&
@@ -796,10 +796,8 @@ check("rewrite agent: institution logo attached",
 const copiedAward = db.hb2_opportunities.find(
   (o) => o.title === "Copied Criteria Award",
 );
-check("rewrite agent: copied template sentence dropped",
-  Boolean(copiedAward) && copiedAward.eligibility === null);
-check("rewrite agent: unevidenced funding nulled",
-  copiedAward.funding_type === null);
+check("rewrite agent: copied criteria candidate without scholarship evidence rejected",
+  !copiedAward);
 check("rewrite agent: no email sent, cap untouched",
   brevoCalls.length === 0 && capValue() === 0);
 
@@ -818,17 +816,17 @@ check("post: page in left nav with template fields",
   r.text.includes('name="logo_file"'));
 const postValues = {
   csrf_token: postAdmin.csrf,
-  title: "Manual Synthetic Fellowship",
+  title: "Manual Synthetic Scholarship",
   organization: "Manual Institute",
-  category: "fellowship",
+  category: "scholarship",
   source_id: sourceId(),
-  source_url: "https://example.org/fellowships/manual",
-  application_email: "fellows@example.org",
+  source_url: "https://example.org/scholarships/manual",
+  application_email: "scholarships@example.org",
   application_url: "",
   country_code: "SL",
   location_text: "Freetown",
   deadline_at: daysFromNow(20).toISOString().slice(0, 16),
-  rewritten_summary: "A manually posted synthetic fellowship summary.",
+  rewritten_summary: "A manually posted synthetic scholarship summary.",
   eligibility: "Synthetic researchers may apply.",
   benefits: "A stipend is included.",
   requirements: "Research experience is expected.",
@@ -860,7 +858,7 @@ r = await call("/admin/post-opportunity", {
   formData: publishForm,
 });
 const manual = db.hb2_opportunities.find(
-  (o) => o.title === "Manual Synthetic Fellowship",
+  (o) => o.title === "Manual Synthetic Scholarship",
 );
 check("post: publish to homepage with uploaded logo",
   r.response.status === 303 &&
@@ -872,13 +870,13 @@ check("post: publish to homepage with uploaded logo",
     key.startsWith("hb2-public-assets/logos/")));
 r = await call("/");
 check("post: published opportunity appears on homepage",
-  r.text.includes("Manual Synthetic Fellowship"));
+  r.text.includes("Manual Synthetic Scholarship"));
 r = await call("/admin/post-opportunity", {
   headers: postAdmin.headers,
   form: {
     ...postValues,
-    title: "Incomplete Manual Role",
-    source_url: "https://example.org/fellowships/incomplete",
+    title: "Incomplete Manual Scholarship",
+    source_url: "https://example.org/scholarships/incomplete",
     application_email: "",
     rewritten_summary: "",
     intent: "publish",
@@ -886,7 +884,7 @@ r = await call("/admin/post-opportunity", {
 });
 check("post: publish validation mirrors publish rules",
   r.response.status === 400 &&
-  !db.hb2_opportunities.some((o) => o.title === "Incomplete Manual Role"));
+  !db.hb2_opportunities.some((o) => o.title === "Incomplete Manual Scholarship"));
 
 // --- AI admins removed (Stage 12): single human admin -------------------------
 
@@ -949,10 +947,10 @@ r = await call("/admin/post-opportunity", {
     csrf_token: degradedAuth.csrf,
     title: "Degraded Manual Draft",
     organization: "Degraded Institute",
-    category: "grant",
+    category: "scholarship",
     source_id: sourceId(),
-    source_url: "https://example.org/grants/degraded",
-    application_email: "grants@example.org",
+    source_url: "https://example.org/scholarships/degraded",
+    application_email: "scholarships@example.org",
     rewritten_summary: "A degraded-mode synthetic draft.",
     eligibility: "This template text cannot store yet.",
     funding_type: "fully_funded",
@@ -979,7 +977,7 @@ check("daily scan: system automation only, no agent_task jobs",
   capValue() === 0);
 
 const rewriteTarget = seedOpportunity({
-  title: "Rewrite Target Grant", category: "grant", status: "draft",
+  title: "Rewrite Target Scholarship", category: "scholarship", status: "draft",
   published_at: null, rewritten_summary: null,
 });
 aiResponder = () => ({

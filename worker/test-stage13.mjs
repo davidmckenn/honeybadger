@@ -611,14 +611,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -685,7 +685,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 const applicant = seedApplicant({
   full_name: "Hub Applicant",
@@ -724,7 +724,7 @@ db.hb2_notifications.push(applyDefaults("hb2_notifications", {
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: applicant.id,
   memory_type: "preference", key: "preferred_categories",
-  value: { categories: ["job"] }, confidence: 0.9, source: "explicit",
+  value: { categories: ["scholarship"] }, confidence: 0.9, source: "explicit",
 }));
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: applicant.id,

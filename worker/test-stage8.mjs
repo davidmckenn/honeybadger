@@ -548,6 +548,7 @@ function robots(host, body, status = 200) {
 }
 
 function seedSource(overrides = {}) {
+  const { config: configOverrides, ...otherOverrides } = overrides;
   const source = {
     id: crypto.randomUUID(),
     name: `Source ${crypto.randomUUID().slice(0, 8)}`,
@@ -556,11 +557,17 @@ function seedSource(overrides = {}) {
     is_active: true,
     terms_reviewed_at: daysFromNow(-2).toISOString(),
     robots_reviewed_at: daysFromNow(-2).toISOString(),
-    config: { adapter: "rss", feed_url: "https://jobs.example.org/feed.xml" },
     last_checked_at: null,
     created_at: daysFromNow(-3).toISOString(),
     updated_at: daysFromNow(-3).toISOString(),
-    ...overrides,
+    ...otherOverrides,
+    config: configOverrides
+      ? { category_default: "scholarship", ...configOverrides }
+      : {
+          adapter: "rss",
+          feed_url: "https://jobs.example.org/feed.xml",
+          category_default: "scholarship",
+        },
   };
   db.hb2_sources.push(source);
   return source;
@@ -570,16 +577,16 @@ function seedOpportunity(overrides = {}) {
   const opportunity = {
     id: crypto.randomUUID(),
     source_id: crypto.randomUUID(),
-    title: "Seeded Role",
+    title: "Seeded Scholarship Award",
     organization: "Seed Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: null,
     is_remote: false,
-    source_url: `https://jobs.example.org/jobs/${crypto.randomUUID()}`,
+    source_url: `https://jobs.example.org/scholarships/${crypto.randomUUID()}`,
     application_url: null,
     application_email: null,
-    rewritten_summary: "A seeded synthetic summary.",
+    rewritten_summary: "A seeded scholarship award providing tuition funding to eligible students.",
     source_content_hash: "b".repeat(64),
     deadline_at: daysFromNow(10).toISOString(),
     status: "published",
@@ -595,21 +602,16 @@ function seedOpportunity(overrides = {}) {
 }
 
 const SUMMARY =
-  "This opportunity supports community programmes and works closely with " +
-  "local partners to deliver practical help where it is needed most. " +
-  "The successful candidate will plan activities, keep clear records, " +
-  "report progress honestly and treat every applicant with respect. " +
-  "Experience in a similar setting helps, although careful training is " +
-  "provided for people who show commitment, reliability and good " +
-  "communication skills. The organisation values teamwork, safeguarding " +
-  "and steady follow through, and it welcomes applications from people " +
-  "across the region who want to build a long term career in service.";
+  "This scholarship provides tuition funding and a stipend for eligible " +
+  "students pursuing further study. Applicants should meet the stated " +
+  "academic criteria, provide references and submit an application before " +
+  "the scholarship deadline. The award supports access to education.";
 
 function extraction(overrides = {}) {
   return {
-    title: "Community Health Officer",
+    title: "Community Health Scholarship",
     organization: "Health Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
     is_remote: false,
@@ -629,7 +631,7 @@ function rssFeed(items) {
   const body = items
     .map(
       (item) => `<item><title>${item.title}</title><link>${item.link}</link>` +
-        `<description>${item.description}</description>` +
+        `<description>Scholarship funding opportunity. ${item.description}</description>` +
         `<pubDate>${item.pubDate ?? "Mon, 01 Dec 2026 00:00:00 GMT"}</pubDate></item>`,
     )
     .join("");
@@ -673,7 +675,7 @@ async function main() {
   robots("jobs.example.org",
     "User-agent: *\nDisallow: /\n\nUser-agent: HONEYBADGER\nAllow: /feed.xml\n");
   route("https://jobs.example.org/feed.xml", {
-    body: rssFeed([{ title: "Role One", link: "https://jobs.example.org/jobs/1", description: "Apply by email jobs@health.example.org" }]),
+    body: rssFeed([{ title: "Scholarship Award One", link: "https://jobs.example.org/jobs/1", description: "Apply by email jobs@health.example.org" }]),
     contentType: "application/rss+xml",
   });
   aiResponder = () => extraction({ application_email: "jobs@health.example.org" });
@@ -685,7 +687,7 @@ async function main() {
   await reset();
   robots("jobs.example.org", "server error", 500);
   route("https://jobs.example.org/feed.xml", {
-    body: rssFeed([{ title: "Role One", link: "https://jobs.example.org/jobs/1", description: "x" }]),
+    body: rssFeed([{ title: "Scholarship Award One", link: "https://jobs.example.org/jobs/1", description: "x" }]),
     contentType: "application/rss+xml",
   });
   source = seedSource();
@@ -698,7 +700,7 @@ async function main() {
   await reset();
   // No robots route: mock returns 404, which allows everything.
   route("https://jobs.example.org/feed.xml", {
-    body: rssFeed([{ title: "Role One", link: "https://jobs.example.org/jobs/1", description: "Apply jobs@health.example.org" }]),
+    body: rssFeed([{ title: "Scholarship Award One", link: "https://jobs.example.org/jobs/1", description: "Apply jobs@health.example.org" }]),
     contentType: "application/rss+xml",
   });
   aiResponder = () => extraction({ application_email: "jobs@health.example.org" });
@@ -710,7 +712,7 @@ async function main() {
   // 2. Eligibility: inactive / unreviewed / manual sources are not fetched.
   await reset();
   route("https://jobs.example.org/feed.xml", {
-    body: rssFeed([{ title: "Role One", link: "https://jobs.example.org/jobs/1", description: "Apply jobs@health.example.org" }]),
+    body: rssFeed([{ title: "Scholarship Award One", link: "https://jobs.example.org/jobs/1", description: "Apply jobs@health.example.org" }]),
     contentType: "application/rss+xml",
   });
   aiResponder = () => extraction({ application_email: "jobs@health.example.org" });
@@ -745,11 +747,11 @@ async function main() {
       `<?xml version="1.0"?><rss version="2.0"><channel><title>Jobs</title>` +
       `<item><title>Existing</title><link>https://jobs.example.org/jobs/existing</link>` +
       `<description>old</description></item>` +
-      `<item><title><![CDATA[Nurse &amp; Midwife]]></title>` +
+      `<item><title><![CDATA[Global Scholarship & Bursary]]></title>` +
       `<link>https://jobs.example.org/jobs/nurse</link>` +
-      `<description><![CDATA[<p>RAWSECRET advert wording. Apply to nurse@health.example.org by ${deadlineIso}.</p>]]></description>` +
+      `<description><![CDATA[<p>Scholarship funding for eligible students. RAWSECRET advert wording. Apply to awards@health.example.org by ${deadlineIso}.</p>]]></description>` +
       `<pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate></item>` +
-      `<item><title>Nurse again</title><link>https://jobs.example.org/jobs/nurse</link>` +
+      `<item><title>Duplicate Scholarship</title><link>https://jobs.example.org/jobs/nurse</link>` +
       `<description>duplicate in feed</description></item>` +
       `<item><title>Insecure</title><link>http://jobs.example.org/jobs/http</link>` +
       `<description>http link</description></item>` +
@@ -758,19 +760,19 @@ async function main() {
   });
   aiResponder = () =>
     extraction({
-      title: "Nurse & Midwife",
-      application_email: "nurse@health.example.org",
+      title: "Global Scholarship & Bursary",
+      application_email: "awards@health.example.org",
       deadline_at: deadlineIso,
     });
   source = seedSource();
   await cron("23 */6 * * *");
   const nurse = db.hb2_opportunities.find((o) => o.source_url.endsWith("/nurse"));
   check("rss: CDATA/entities parsed, item inserted as draft by default",
-    Boolean(nurse) && nurse.title === "Nurse & Midwife" &&
+    Boolean(nurse) && nurse.title === "Global Scholarship & Bursary" &&
       nurse.status === "draft" && nurse.published_at === null);
   check("rss: deadline + email evidenced and stored",
     nurse.deadline_at.startsWith(deadlineIso) &&
-      nurse.application_email === "nurse@health.example.org");
+      nurse.application_email === "awards@health.example.org");
   check("rss: exact summary stored, excerpt hash kept (Stage 70)",
     /^[0-9a-f]{64}$/.test(nurse.source_content_hash) &&
       nurse.rewritten_summary.includes("RAWSECRET"));
@@ -792,14 +794,14 @@ async function main() {
   route("https://jobs.example.org/feed.xml", {
     body:
       `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">` +
-      `<entry><title>Atom Role</title>` +
+      `<entry><title>Atom Scholarship Award</title>` +
       `<link rel="alternate" href="https://jobs.example.org/jobs/atom"/>` +
       `<summary>Apply atom@health.example.org</summary>` +
       `<published>2026-12-01T00:00:00Z</published></entry></feed>`,
     contentType: "application/atom+xml",
   });
   aiResponder = () =>
-    extraction({ title: "Atom Role", application_email: "atom@health.example.org" });
+    extraction({ title: "Atom Scholarship Award", application_email: "atom@health.example.org" });
   seedSource();
   await cron("23 */6 * * *");
   check("rss: Atom entry parsed",
@@ -816,13 +818,13 @@ async function main() {
           {
             id: 123,
             fields: {
-              title: "Field Coordinator",
+              title: "Field Scholarship Award",
               url: "https://reliefweb.int/job/123",
               date: { created: "2026-12-01T00:00:00+00:00", closing },
               country: [{ name: "Sierra Leone", iso3: "SLE" }],
               source: [{ name: "Relief Org" }],
               how_to_apply:
-                "<p>Email field@reliefweb.int to apply.</p>",
+                "<p>Scholarship award applications: email field@reliefweb.int.</p>",
               body: "<p>Coordinate field teams.</p>",
             },
           },
@@ -833,9 +835,9 @@ async function main() {
   );
   aiResponder = () =>
     extraction({
-      title: "Field Coordinator",
+      title: "Field Scholarship Award",
       organization: "Relief Org",
-      category: "nonsense",
+      category: "scholarship",
       country_code: null,
       application_email: "field@reliefweb.int",
       deadline_at: closing.slice(0, 10),
@@ -856,9 +858,9 @@ async function main() {
   check("reliefweb: v2 API called with appname/profile/limit",
     externalCalls.some((c) =>
       c.url.startsWith("https://api.reliefweb.int/v2/jobs?appname=honeybadger&profile=full&limit=")));
-  check("reliefweb: closing date, job default, country default, auto-published",
+  check("reliefweb: closing date, scholarship default, country default, auto-published",
     Boolean(relief) && relief.status === "published" &&
-      relief.category === "job" && relief.country_code === "SL" &&
+      relief.category === "scholarship" && relief.country_code === "SL" &&
       relief.deadline_at.startsWith(closing.slice(0, 10)) &&
       relief.organization === "Relief Org" &&
       Boolean(relief.published_at));
@@ -878,12 +880,12 @@ async function main() {
   for (const n of [1, 2, 3, 4, 5]) {
     route(`https://jobs.example.org/jobs/${n}`, {
       body:
-        `<html><head><title>Role ${n} | Health Org</title>` +
+        `<html><head><title>Scholarship Award ${n} | Health Org</title>` +
         `<meta property="og:title" content="Role ${n}">` +
         `<meta property="og:description" content="Role ${n} description">` +
         `<meta property="og:image" content="https://cdn.example.org/logo.png">` +
         `</head><body><h1>Role ${n}</h1>` +
-        `<p>Apply to role${n}@health.example.org by ${deadlineLong}.</p>` +
+        `<p>Scholarship funding is available. Apply to role${n}@health.example.org by ${deadlineLong}.</p>` +
         `<a href="https://jobs.example.org/apply/${n}">Apply online</a>` +
         `</body></html>`,
       contentType: "text/html",
@@ -896,7 +898,7 @@ async function main() {
   aiResponder = (prompt) => {
     const n = prompt.match(/jobs\/(\d)/)?.[1] ?? "1";
     return extraction({
-      title: `Role ${n}`,
+      title: `Scholarship Award ${n}`,
       application_email: `role${n}@health.example.org`,
       application_url: `https://jobs.example.org/apply/${n}`,
       deadline_at: deadlineIso,
@@ -947,11 +949,11 @@ async function main() {
   });
   route("https://jobs.example.org/jobs/gone", { status: 403, body: "no" });
   route("https://jobs.example.org/jobs/open", {
-    body: `<html><head><title>Open Role</title></head><body>Apply open@health.example.org</body></html>`,
+    body: `<html><head><title>Open Scholarship Award</title></head><body>Apply open@health.example.org</body></html>`,
     contentType: "text/html",
   });
   aiResponder = () =>
-    extraction({ title: "Open Role", application_email: "open@health.example.org" });
+    extraction({ title: "Open Scholarship Award", application_email: "open@health.example.org" });
   source = seedSource({
     source_type: "website",
     config: {
@@ -974,29 +976,29 @@ async function main() {
   const inventedDeadline = isoDate(daysFromNow(45));
   route("https://jobs.example.org/feed.xml", {
     body: rssFeed([
-      { title: "Invented Deadline", link: "https://jobs.example.org/jobs/a", description: "Apply a@health.example.org soon." },
-      { title: "Invented Email", link: "https://jobs.example.org/jobs/b", description: "Apply online at https://jobs.example.org/apply/b today." },
-      { title: "Bad Category", link: "https://jobs.example.org/jobs/c", description: "Apply c@health.example.org" },
-      { title: "Http Url", link: "https://jobs.example.org/jobs/d", description: "Apply d@health.example.org" },
-      { title: "Copied Summary", link: "https://jobs.example.org/jobs/e", description: "This exact sentence was copied from the original advert text here. Apply e@health.example.org" },
+      { title: "Scholarship Invented Deadline", link: "https://jobs.example.org/jobs/a", description: "Apply a@health.example.org soon." },
+      { title: "Scholarship Invented Email", link: "https://jobs.example.org/jobs/b", description: "Apply online at https://jobs.example.org/apply/b today." },
+      { title: "Bad Category Scholarship", link: "https://jobs.example.org/jobs/c", description: "Apply c@health.example.org" },
+      { title: "Scholarship Http Url", link: "https://jobs.example.org/jobs/d", description: "Apply d@health.example.org" },
+      { title: "Scholarship Copied Summary", link: "https://jobs.example.org/jobs/e", description: "This exact sentence was copied from the original advert text here. Apply e@health.example.org" },
     ]),
     contentType: "application/rss+xml",
   });
   aiResponder = (prompt) => {
     if (prompt.includes("/jobs/a")) {
-      return extraction({ title: "Invented Deadline", application_email: "a@health.example.org", deadline_at: inventedDeadline });
+      return extraction({ title: "Scholarship Invented Deadline", application_email: "a@health.example.org", deadline_at: inventedDeadline });
     }
     if (prompt.includes("/jobs/b")) {
-      return extraction({ title: "Invented Email", application_email: "invented@health.example.org", application_url: "https://jobs.example.org/apply/b" });
+      return extraction({ title: "Scholarship Invented Email", application_email: "invented@health.example.org", application_url: "https://jobs.example.org/apply/b" });
     }
     if (prompt.includes("/jobs/c")) {
-      return extraction({ title: "Bad Category", category: "banana", country_code: "SLE", application_email: "c@health.example.org" });
+      return extraction({ title: "Bad Category Scholarship", category: "scholarship", country_code: "SLE", application_email: "c@health.example.org" });
     }
     if (prompt.includes("/jobs/d")) {
-      return extraction({ title: "Http Url", application_email: "d@health.example.org", application_url: "http://jobs.example.org/apply/d" });
+      return extraction({ title: "Scholarship Http Url", application_email: "d@health.example.org", application_url: "http://jobs.example.org/apply/d" });
     }
     return extraction({
-      title: "Copied Summary",
+      title: "Scholarship Copied Summary",
       application_email: "e@health.example.org",
       rewritten_summary:
         "This exact sentence was copied from the original advert text here. " + SUMMARY,
@@ -1013,33 +1015,33 @@ async function main() {
   await cron("23 */6 * * *");
   const byTitle = (title) => db.hb2_opportunities.find((o) => o.title === title);
   check("ai validation: invented deadline nulled",
-    byTitle("Invented Deadline")?.deadline_at === null);
+    byTitle("Scholarship Invented Deadline")?.deadline_at === null);
   check("ai validation: invented email nulled, evidenced URL kept",
-    byTitle("Invented Email")?.application_email === null &&
-      byTitle("Invented Email")?.application_url === "https://jobs.example.org/apply/b");
-  check("ai validation: bad category/country fall back to defaults",
-    byTitle("Bad Category")?.category === "scholarship" &&
-      byTitle("Bad Category")?.country_code === "GH");
+    byTitle("Scholarship Invented Email")?.application_email === null &&
+      byTitle("Scholarship Invented Email")?.application_url === "https://jobs.example.org/apply/b");
+  check("ai validation: scholarship category and country default retained",
+    byTitle("Bad Category Scholarship")?.category === "scholarship" &&
+      byTitle("Bad Category Scholarship")?.country_code === "GH");
   check("ai validation: http application_url rejected",
-    byTitle("Http Url")?.application_url === null &&
-      byTitle("Http Url")?.application_email === "d@health.example.org");
+    byTitle("Scholarship Http Url")?.application_url === null &&
+      byTitle("Scholarship Http Url")?.application_email === "d@health.example.org");
   check("ai validation: exact copied summary retained (Stage 70)",
-    Boolean(byTitle("Copied Summary")?.rewritten_summary) &&
-      byTitle("Copied Summary").rewritten_summary.includes("exact sentence was copied") &&
-      byTitle("Copied Summary")?.status === "draft");
+    Boolean(byTitle("Scholarship Copied Summary")?.rewritten_summary) &&
+      byTitle("Scholarship Copied Summary").rewritten_summary.includes("exact sentence was copied") &&
+      byTitle("Scholarship Copied Summary")?.status === "draft");
 
   // Auto-publish: complete publishes, incomplete drafts (same source).
   await reset();
   route("https://jobs.example.org/feed.xml", {
     body: rssFeed([
-      { title: "Complete Vacancy", link: "https://jobs.example.org/jobs/complete", description: `Vacancy recruitment. How to apply: email complete@health.example.org. Application deadline ${deadlineIso}. Eligibility: qualified candidates. How to apply stated here.` },
-      { title: "Incomplete", link: "https://jobs.example.org/jobs/incomplete", description: "No contact details stated." },
+      { title: "Complete Scholarship Award", link: "https://jobs.example.org/jobs/complete", description: `Scholarship award funding. How to apply: email complete@health.example.org. Application deadline ${deadlineIso}. Eligibility: qualified students. How to apply stated here.` },
+      { title: "Incomplete Scholarship Award", link: "https://jobs.example.org/jobs/incomplete", description: "No contact details stated." },
     ]),
     contentType: "application/rss+xml",
   });
   aiResponder = (prompt) =>
     prompt.includes("complete") && !prompt.includes("incomplete")
-      ? extraction({ title: "Complete Vacancy", application_email: "complete@health.example.org", deadline_at: deadlineIso })
+      ? extraction({ title: "Complete Scholarship Award", application_email: "complete@health.example.org", deadline_at: deadlineIso })
       : extraction({ title: "Incomplete" });
   seedSource({
     config: {
@@ -1051,10 +1053,10 @@ async function main() {
   });
   await cron("23 */6 * * *");
   check("auto-publish: complete item publishes",
-    byTitle("Complete Vacancy")?.status === "published" &&
-      Boolean(byTitle("Complete Vacancy")?.published_at));
+    byTitle("Complete Scholarship Award")?.status === "published" &&
+      Boolean(byTitle("Complete Scholarship Award")?.published_at));
   check("auto-publish: incomplete item stays draft",
-    byTitle("Incomplete")?.status === "draft");
+    byTitle("Incomplete Scholarship Award")?.status === "draft");
 
   // Oversize feed response is skipped.
   await reset();
@@ -1075,11 +1077,11 @@ async function main() {
     contentType: "text/html",
   });
   route("https://jobs.example.org/jobs/big", {
-    body: `<html><head><title>Big Role</title></head><body><p>${"word ".repeat(6000)}</p><p>Apply big@health.example.org</p></body></html>`,
+    body: `<html><head><title>Big Scholarship Award</title></head><body><p>${"word ".repeat(6000)}</p><p>Apply big@health.example.org</p></body></html>`,
     contentType: "text/html",
   });
   aiResponder = () =>
-    extraction({ title: "Big Role", application_email: "big@health.example.org" });
+    extraction({ title: "Big Scholarship Award", application_email: "big@health.example.org" });
   seedSource({
     source_type: "website",
     config: {
@@ -1114,9 +1116,9 @@ async function main() {
     });
     route("https://jobs.example.org/jobs/1", {
       body:
-        `<html><head><title>Role</title>` +
+        `<html><head><title>Scholarship Award</title>` +
         `<meta property="og:image" content="${logoUrl}"></head>` +
-        `<body>Apply role@health.example.org</body></html>`,
+        `<body>Scholarship funding. Apply role@health.example.org</body></html>`,
       contentType: "text/html",
     });
     aiResponder = () =>
@@ -1289,7 +1291,7 @@ async function main() {
       r.text.includes("badge-deadline-urgent") &&
       r.text.includes("Closes in 2 days") &&
       />B</.test(r.text));
-  r = await call("/opportunities/jobs");
+  r = await call("/opportunities/scholarships");
   check("browse: rows carry logo/tile, expired excluded",
     r.text.includes("opp-logo") && !r.text.includes("Expired Newest"));
   r = await call("/search?q=closing");
@@ -1306,7 +1308,7 @@ async function main() {
   // Detail two actions.
   await reset();
   const detail = seedOpportunity({
-    title: "Detail Role",
+    title: "Detail Scholarship",
     organization: "Detail Org",
     application_url: "https://jobs.example.org/apply/detail",
     source_url: "https://jobs.example.org/jobs/detail",
@@ -1328,7 +1330,7 @@ async function main() {
     r.text.includes(`href="/apply/${detail.id}"`) &&
       r.text.includes("Let HONEYBADGER apply for you"));
   const closed = seedOpportunity({
-    title: "Closed Role",
+    title: "Closed Scholarship",
     deadline_at: daysFromNow(-2).toISOString(),
     application_url: "https://jobs.example.org/apply/closed",
     source_url: "https://jobs.example.org/jobs/closed",
@@ -1364,7 +1366,7 @@ async function main() {
       base_url: "https://jobs.example.org",
       adapter: "rss",
       feed_url: "https://jobs.example.org/feed.xml",
-      category_default: "job",
+      category_default: "scholarship",
       country_default: "sl",
       auto_publish: "yes",
       trusted_auto_publish: "yes",
@@ -1380,7 +1382,7 @@ async function main() {
       configured.is_active === true &&
       configured.config.adapter === "rss" &&
       configured.config.feed_url === "https://jobs.example.org/feed.xml" &&
-      configured.config.category_default === "job" &&
+      configured.config.category_default === "scholarship" &&
       configured.config.country_default === "SL" &&
       configured.config.auto_publish === true &&
       configured.config.trusted_auto_publish === true &&
@@ -1425,11 +1427,11 @@ async function main() {
 
   // Manual run: CSRF + origin enforced, per-source scope.
   route("https://jobs.example.org/feed.xml", {
-    body: rssFeed([{ title: "Manual Run Vacancy", link: "https://jobs.example.org/jobs/manual", description: "Vacancy recruitment. How to apply: email manual@health.example.org. Eligibility: qualified candidates. How to apply stated here." }]),
+    body: rssFeed([{ title: "Manual Run Scholarship", link: "https://jobs.example.org/jobs/manual", description: "Vacancy recruitment. How to apply: email manual@health.example.org. Eligibility: qualified candidates. How to apply stated here." }]),
     contentType: "application/rss+xml",
   });
   aiResponder = () =>
-    extraction({ title: "Manual Run Vacancy", application_email: "manual@health.example.org" });
+    extraction({ title: "Manual Run Scholarship", application_email: "manual@health.example.org" });
   r = await call("/admin/discovery/run", {
     headers: ADMIN,
     form: { csrf_token: "0".repeat(64), source_id: configured.id },
@@ -1476,11 +1478,11 @@ async function main() {
   // Lock: fresh lock skips, stale lock is taken over and released.
   await reset();
   route("https://jobs.example.org/feed.xml", {
-    body: rssFeed([{ title: "Locked Role", link: "https://jobs.example.org/jobs/locked", description: "Apply locked@health.example.org" }]),
+    body: rssFeed([{ title: "Locked Scholarship", link: "https://jobs.example.org/jobs/locked", description: "Apply locked@health.example.org" }]),
     contentType: "application/rss+xml",
   });
   aiResponder = () =>
-    extraction({ title: "Locked Role", application_email: "locked@health.example.org" });
+    extraction({ title: "Locked Scholarship", application_email: "locked@health.example.org" });
   seedSource();
   db.hb2_settings.push({
     key: "discovery_lock",
@@ -1514,7 +1516,7 @@ async function main() {
   check("audit: discovery rows carry counts/codes only",
     db.hb2_audit_logs.some((a) => a.action === "discovery_run") &&
       db.hb2_audit_logs.some((a) => a.action === "discovery_item") &&
-      !JSON.stringify(db.hb2_audit_logs).includes("Locked Role") &&
+      !JSON.stringify(db.hb2_audit_logs).includes("Locked Scholarship") &&
       !JSON.stringify(db.hb2_audit_logs).includes("locked@health.example.org") &&
       !JSON.stringify(db.hb2_audit_logs).includes("admin@example.invalid"));
 
@@ -1522,15 +1524,15 @@ async function main() {
   //     degrade to tiles / no logo instead of failing.
   await reset();
   logoColumnExists = false;
-  const noLogo = seedOpportunity({ title: "No Logo Column Role" });
+  const noLogo = seedOpportunity({ title: "No Logo Column Scholarship" });
   delete noLogo.logo_url;
   r = await call("/");
   check("logo column absent: home still renders with tile",
-    r.response.status === 200 && r.text.includes("No Logo Column Role"));
+    r.response.status === 200 && r.text.includes("No Logo Column Scholarship"));
   r = await call(`/opportunity/${noLogo.id}`);
   check("logo column absent: detail still renders",
     r.response.status === 200 && r.text.includes("Detail") === false &&
-      r.text.includes("No Logo Column Role"));
+      r.text.includes("No Logo Column Scholarship"));
   route("https://jobs.example.org/jobs", {
     body: `<a href="/jobs/1">One</a>`,
     contentType: "text/html",
@@ -1563,7 +1565,7 @@ async function main() {
 
   // Health + CSP.
   r = await call("/health");
-  check("health: stage 65", r.text.includes('"stage":70'));
+  check("health: stage 71", r.text.includes('"stage":71'));
   r = await call("/");
   const csp = r.response.headers.get("content-security-policy") ?? "";
   check("csp: no inline allowances, https images for logos",

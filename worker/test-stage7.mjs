@@ -590,7 +590,7 @@ const DEFAULT_BODY =
 async function seedQueuedApplication(options = {}) {
   const mode = options.mode ?? "review_first";
   const recipient = options.recipient ?? "jobs@org.example.invalid";
-  const subject = options.subject ?? "Application for Synthetic Role";
+  const subject = options.subject ?? "Application for Synthetic Scholarship Award";
   const body = options.body ?? DEFAULT_BODY;
   const applicantEmail =
     options.applicantEmail ?? `seeker-${crypto.randomUUID().slice(0, 8)}@example.invalid`;
@@ -639,13 +639,13 @@ async function seedQueuedApplication(options = {}) {
   const opportunity = {
     id: crypto.randomUUID(),
     source_id: crypto.randomUUID(),
-    title: "Synthetic Role",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Organisation",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
     is_remote: false,
-    source_url: `https://org.example.invalid/jobs/${crypto.randomUUID()}`,
+    source_url: `https://org.example.invalid/scholarships/${crypto.randomUUID()}`,
     application_url: null,
     application_email: recipient,
     rewritten_summary: "A synthetic opportunity summary.",
@@ -852,7 +852,7 @@ function formPost(fields, headers = {}) {
 // Health reports the current build stage.
 {
   const r = await callWorker("/health");
-  check("health: stage 65", r.text.includes('"stage":70'));
+  check("health: stage 71", r.text.includes('"stage":71'));
 }
 
 // A1: cap 0 -> pre-check skips batch, zero claims, zero events.
@@ -1127,7 +1127,7 @@ async function detailPageFor(reason, applicationStatus, outboxStatus) {
     attachments: [
       { filename: "cv.pdf", mime: "application/pdf" },
     ],
-    opportunity: { title: "Synthetic Role\nBcc: victim@example.invalid" },
+    opportunity: { title: "Synthetic Scholarship Award\nBcc: victim@example.invalid" },
   });
   seed.outbox.content_snapshot.attachments[0].filename = "../../evil.pdf";
   await runCron(DISPATCH_CRON);

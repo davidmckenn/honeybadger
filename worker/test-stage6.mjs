@@ -524,7 +524,7 @@ const DEFAULT_BODY =
 async function seedQueuedApplication(options = {}) {
   const mode = options.mode ?? "review_first";
   const recipient = options.recipient ?? "jobs@org.example.invalid";
-  const subject = options.subject ?? "Application for Synthetic Role";
+  const subject = options.subject ?? "Application for Synthetic Scholarship Award";
   const body = options.body ?? DEFAULT_BODY;
   const applicantEmail =
     options.applicantEmail ?? `seeker-${crypto.randomUUID().slice(0, 8)}@example.invalid`;
@@ -573,13 +573,13 @@ async function seedQueuedApplication(options = {}) {
   const opportunity = {
     id: crypto.randomUUID(),
     source_id: crypto.randomUUID(),
-    title: "Synthetic Role",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Organisation",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
     is_remote: false,
-    source_url: `https://org.example.invalid/jobs/${crypto.randomUUID()}`,
+    source_url: `https://org.example.invalid/scholarships/${crypto.randomUUID()}`,
     application_url: null,
     application_email: recipient,
     rewritten_summary: "A synthetic opportunity summary.",
@@ -728,7 +728,7 @@ function eventsFor(applicationId, eventType = null) {
     ctx,
   );
   const text = await response.text();
-  check("health: stage 65", text.includes('"stage":70'));
+  check("health: stage 71", text.includes('"stage":71'));
 }
 
 // Cap 0 (production state): the pipeline is inert. The batch stops at the
@@ -809,7 +809,7 @@ function eventsFor(applicationId, eventType = null) {
   );
   check(
     "happy: subject, bodies and idempotency tag/header from snapshot",
-    sent[0].subject === "Application for Synthetic Role" &&
+    sent[0].subject === "Application for Synthetic Scholarship Award" &&
       sent[0].textContent === seed.outbox.body_text &&
       sent[0].htmlContent === seed.outbox.body_html &&
       sent[0].tags.includes(seed.outbox.idempotency_key) &&
@@ -845,7 +845,7 @@ function eventsFor(applicationId, eventType = null) {
     confirmations.length === 1 &&
       confirmations[0].to[0].email === "happy-seeker@example.invalid" &&
       confirmations[0].textContent.includes("jobs@org.example.invalid") &&
-      confirmations[0].textContent.includes("Synthetic Role"),
+      confirmations[0].textContent.includes("Synthetic Scholarship Award"),
   );
 }
 
@@ -1329,7 +1329,7 @@ for (const blockCase of blockCases) {
       !trail.includes("hygiene-seeker@example.invalid") &&
       !trail.includes("jobs@org.example.invalid") &&
       !trail.includes(BODY_MARKER) &&
-      !trail.includes("Application for Synthetic Role") &&
+      !trail.includes("Application for Synthetic Scholarship Award") &&
       !trail.includes("Synthetic-CV.pdf"),
   );
 }

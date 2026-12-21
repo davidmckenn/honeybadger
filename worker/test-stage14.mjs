@@ -611,14 +611,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -690,7 +690,7 @@ const toneOf = (html) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 // Email initial wins over name initial; email never displayed.
 const abu = seedApplicant({
@@ -818,7 +818,7 @@ for (const path of [
 // Exceptions kept: opportunity application email + email form inputs.
 r = await call(`/opportunity/${opp.id}`, { headers: abuAuth.headers });
 check("exception: opportunity application email still shown",
-  r.text.includes("jobs@synthetic.example.invalid") &&
+  r.text.includes("awards@synthetic.example.invalid") &&
   !r.text.includes("abudavidmckenn5@example.invalid"));
 r = await call("/register");
 check("exception: register email input kept, hint says email initial",

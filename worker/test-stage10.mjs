@@ -530,14 +530,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -567,7 +567,7 @@ const referenceFor = (id) =>
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 r = await call("/webhooks/email-inbound", { json: { from: "a@b.example", subject: "x", text: "y" } });
 check("inbound: 404 while secret binding unset", r.response.status === 404);
 
@@ -615,7 +615,7 @@ const matcher = seedApplicant();
 grantConsents(matcher, ["ai_processing", "opportunity_matching"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: matcher.id, memory_type: "preference",
-  key: "categories", value: { categories: ["job"] }, confidence: 1,
+  key: "categories", value: { categories: ["scholarship"] }, confidence: 1,
   source: "explicit",
 }));
 const goodOpp = seedOpportunity();
@@ -696,7 +696,7 @@ const fullAuto = seedApplicant({
 grantConsents(fullAuto, ["ai_processing", "opportunity_matching", "full_automation"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: fullAuto.id, memory_type: "preference",
-  key: "categories", value: { categories: ["job"] }, confidence: 1,
+  key: "categories", value: { categories: ["scholarship"] }, confidence: 1,
   source: "explicit",
 }));
 const fullOpp = seedOpportunity();
@@ -731,7 +731,7 @@ const limited = seedApplicant({
 grantConsents(limited, ["ai_processing", "opportunity_matching", "full_automation"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: limited.id, memory_type: "preference",
-  key: "categories", value: { categories: ["job"] }, confidence: 1,
+  key: "categories", value: { categories: ["scholarship"] }, confidence: 1,
   source: "explicit",
 }));
 const priorOpp = seedOpportunity({ title: "Prior Role" });
@@ -767,7 +767,7 @@ grantConsents(unconsented, ["ai_processing", "opportunity_matching"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: unconsented.id,
   memory_type: "preference", key: "categories",
-  value: { categories: ["job"] }, confidence: 1, source: "explicit",
+  value: { categories: ["scholarship"] }, confidence: 1, source: "explicit",
 }));
 seedJob("match_applicant", { applicant_id: unconsented.id });
 await cron("*/1 * * * *");
@@ -885,7 +885,7 @@ check("hook: application_sent notification + memory/outcome jobs",
 await cron("*/1 * * * *");
 check("memory agent: applied categories remembered (inferred)",
   db.hb2_memories.some((m) => m.owner_id === sender.id &&
-    m.key === "applied_categories" && m.value.counts.job === 1 &&
+    m.key === "applied_categories" && m.value.counts.scholarship === 1 &&
     m.source === "inferred"));
 
 // Follow-up due with AI draft (consent present).
@@ -1050,7 +1050,7 @@ grantConsents(publishApplicant, ["ai_processing", "opportunity_matching"]);
 db.hb2_memories.push(applyDefaults("hb2_memories", {
   owner_type: "applicant", owner_id: publishApplicant.id,
   memory_type: "preference", key: "categories",
-  value: { categories: ["job"] }, confidence: 1, source: "explicit",
+  value: { categories: ["scholarship"] }, confidence: 1, source: "explicit",
 }));
 const draftToPublish = seedOpportunity({ status: "draft", published_at: null });
 const admin = applyDefaults("hb2_admin_allowlist", {

@@ -611,14 +611,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -687,7 +687,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 const css = (await call("/assets/app.css")).text;
 check("css: page-nav sticky bar with 44px targets",
@@ -719,28 +719,28 @@ check("home: no page-nav, no sidebar brand (stage 30), topbar links home",
 check("home: opportunity link carries from=/ return path",
   r.text.includes(`/opportunity/${opportunity.id}?from=%2F`));
 
-// Detail from home: Back to home, breadcrumb Home / Jobs / title, Home btn.
+// Detail from home: Back to home, breadcrumb Home / Scholarships / title, Home btn.
 r = await call(`/opportunity/${opportunity.id}?from=%2F`);
 check("detail: nav bar with back, breadcrumb, home",
   r.text.includes('<nav class="page-nav" aria-label="Page navigation">') &&
   r.text.includes('<a class="page-nav-back" href="/" aria-label="Back to home">') &&
   r.text.includes('<ol class="page-crumbs">') &&
   r.text.includes('<li><a href="/">Home</a></li>') &&
-  r.text.includes('<li><a href="/opportunities/jobs">Jobs</a></li>') &&
+  r.text.includes('<li><a href="/opportunities/scholarships">Scholarships</a></li>') &&
   r.text.includes(`<span class="page-crumb-current" aria-current="page">${opportunity.title}</span>`) &&
   r.text.includes('<a class="page-nav-home" href="/" aria-label="Home">'));
 
 // Detail from search: back returns to the exact search.
-const searchFrom = encodeURIComponent("/search?q=programme&page=2");
+const searchFrom = encodeURIComponent("/search?q=scholarship&page=2");
 r = await call(`/opportunity/${opportunity.id}?from=${searchFrom}`);
 check("detail: back returns to search results with query+page",
-  r.text.includes('href="/search?q=programme&amp;page=2"') &&
+  r.text.includes('href="/search?q=scholarship&amp;page=2"') &&
   r.text.includes('aria-label="Back to search results"'));
 
 // Detail with no from/referer: back to category browse.
 r = await call(`/opportunity/${opportunity.id}`);
 check("detail: no return path falls back to category browse",
-  r.text.includes('<a class="page-nav-back" href="/opportunities/jobs" aria-label="Back to jobs">'));
+  r.text.includes('<a class="page-nav-back" href="/opportunities/scholarships" aria-label="Back to scholarships">'));
 
 // Same-site referer listing page is honoured when no from parameter.
 r = await call(`/opportunity/${opportunity.id}`, {
@@ -763,7 +763,7 @@ for (const evil of [
     `/opportunity/${opportunity.id}?from=${encodeURIComponent(evil)}`,
   );
   check(`detail: return path rejected (${evil.slice(0, 28)})`,
-    r.text.includes('<a class="page-nav-back" href="/opportunities/jobs"') &&
+    r.text.includes('<a class="page-nav-back" href="/opportunities/scholarships"') &&
     !r.text.includes("evil.example"));
 }
 // Cross-site referer rejected too.
@@ -771,18 +771,18 @@ r = await call(`/opportunity/${opportunity.id}`, {
   headers: { Referer: "https://evil.example/saved" },
 });
 check("detail: cross-site referer rejected",
-  r.text.includes('<a class="page-nav-back" href="/opportunities/jobs"') &&
+  r.text.includes('<a class="page-nav-back" href="/opportunities/scholarships"') &&
   !r.text.includes("evil.example"));
 
 // Category + search listings carry their own return paths; both have nav.
-r = await call("/opportunities/jobs");
+r = await call("/opportunities/scholarships");
 check("category: nav back home + links carry category return",
   r.text.includes('<a class="page-nav-back" href="/" aria-label="Back to home">') &&
-  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/opportunities/jobs")}`));
-r = await call("/search?q=programme");
+  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/opportunities/scholarships")}`));
+r = await call("/search?q=scholarship");
 check("search: nav back home + links carry search return",
   r.text.includes('class="page-nav"') &&
-  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/search?q=programme")}`));
+  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/search?q=scholarship")}`));
 
 // Saved: nav + return path.
 db.hb2_saved_opportunities.push(applyDefaults("hb2_saved_opportunities", {

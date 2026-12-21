@@ -492,7 +492,7 @@ function opportunityRow(overrides) {
     source_id: seedSource.id,
     title: "Untitled",
     organization: "Example Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
     is_remote: false,
@@ -952,12 +952,12 @@ r = await call(env, "/admin/opportunities", {
   headers: { ...IP(11), ...ADMIN_AUTH },
   form: {
     csrf_token: csrf,
-    title: "Field Coordinator",
+    title: "Field Scholarship Award",
     organization: "Relief Org",
-    category: "job",
+    category: "scholarship",
     source_id: createdSource.id,
-    source_url: "https://relief.example.invalid/jobs/field-coordinator",
-    application_email: "apply@relief.example.invalid",
+    source_url: "https://relief.example.invalid/scholarships/field-award",
+    application_email: "awards@relief.example.invalid",
     country_code: "sl",
     location_text: "Freetown",
     deadline_at: daysFromNow(14).slice(0, 16),
@@ -966,7 +966,7 @@ r = await call(env, "/admin/opportunities", {
   },
 });
 const createdOpp = db.hb2_opportunities.find(
-  (o) => o.title === "Field Coordinator",
+  (o) => o.title === "Field Scholarship Award",
 );
 check(
   "opportunities: create draft, original hashed and never stored, audited",
@@ -984,18 +984,18 @@ r = await call(env, "/admin/opportunities", {
   headers: { ...IP(11), ...ADMIN_AUTH },
   form: {
     csrf_token: csrf,
-    title: "Duplicate Role",
+    title: "Duplicate Scholarship",
     organization: "Relief Org",
-    category: "job",
+    category: "scholarship",
     source_id: createdSource.id,
-    source_url: "https://relief.example.invalid/jobs/field-coordinator",
+    source_url: "https://relief.example.invalid/scholarships/field-award",
   },
 });
 check(
   "opportunities: duplicate source_url gets friendly 400",
   r.response.status === 400 &&
     r.text.includes("already exists") &&
-    !db.hb2_opportunities.some((o) => o.title === "Duplicate Role"),
+    !db.hb2_opportunities.some((o) => o.title === "Duplicate Scholarship"),
 );
 
 r = await call(env, `/admin/opportunities/${oppIncomplete.id}/publish`, {
@@ -1319,16 +1319,19 @@ check(
   r.response.status === 400 && r.text.includes("verification check failed"),
 );
 
-// Legacy bindings carry TURNSTILE_SECRET without a site key: no widget can
-// render, so enforcement must not lock out every form.
+// A partial Turnstile configuration must fail closed. A secret without
+// the public site key cannot render a challenge and must not silently bypass it.
 const halfConfiguredEnv = { ...BASE_ENV, TURNSTILE_SECRET: "TEST_TURNSTILE_SECRET" };
+const emailsBeforeHalfConfig = sentEmails.length;
 r = await call(halfConfiguredEnv, "/admin/forgot-password", {
   headers: IP(32),
   form: { email: ADMIN_EMAIL },
 });
 check(
-  "admin sign-in: secret without site key does not lock out the form",
-  r.response.status === 200 && r.text.includes("Check your email"),
+  "admin sign-in: secret without site key fails closed and sends no email",
+  r.response.status === 400 &&
+    r.text.includes("verification check failed") &&
+    sentEmails.length === emailsBeforeHalfConfig,
 );
 
 // --- Logout ----------------------------------------------------------------------
@@ -1363,7 +1366,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: IP(34) });
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 // ---------------------------------------------------------------------------
 

@@ -481,7 +481,7 @@ function opportunity(overrides) {
     source_id: SOURCE_ID,
     title: "Untitled",
     organization: "Example Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
     is_remote: false,
@@ -522,7 +522,7 @@ const oppUrl = opportunity({
   application_url: "https://example.invalid/apply-portal",
 });
 const oppExpired = opportunity({
-  title: "Expired Job",
+  title: "Expired Scholarship",
   application_email: "old@example.invalid",
   deadline_at: daysFromNow(-1),
 });
@@ -1521,7 +1521,7 @@ check(
 );
 
 r = await call(env, "/health", { headers: { ...IP(1) } });
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 r = await call(env, "/settings", { headers: { ...IP(1), ...AUTH_A } });
 check(

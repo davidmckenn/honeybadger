@@ -73,7 +73,7 @@ function pngDimensions(path) {
 // --- Health -----------------------------------------------------------------
 
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 // --- Manifest ---------------------------------------------------------------
 

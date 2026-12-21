@@ -1,0 +1,51 @@
+name: HONEYBADGER full regression suite
+
+on:
+  push:
+    branches:
+      - build/stage-72-staging-alignment-plan
+    paths:
+      - "worker/**"
+      - ".github/workflows/honeybadger-full-regression.yml"
+  pull_request:
+    branches:
+      - build/stage-71-scholarship-discovery
+    paths:
+      - "worker/**"
+      - ".github/workflows/honeybadger-full-regression.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: honeybadger-full-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker-regression:
+    name: Worker syntax and Stages 2–71 regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Check Worker syntax
+        working-directory: worker
+        run: node --check worker.js
+
+      - name: Run every inherited stage test and current scope regression
+        working-directory: worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test_file in $(printf '%s\n' test-stage*.mjs | sort -V); do
+            echo "::group::${test_file}"
+            node "${test_file}"
+            echo "::endgroup::"
+          done
