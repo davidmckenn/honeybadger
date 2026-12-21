@@ -747,7 +747,7 @@ async function main() {
       `<?xml version="1.0"?><rss version="2.0"><channel><title>Jobs</title>` +
       `<item><title>Existing</title><link>https://jobs.example.org/jobs/existing</link>` +
       `<description>old</description></item>` +
-      `<item><title><![CDATA[Nurse &amp; Midwife]]></title>` +
+      `<item><title><![CDATA[Global Scholarship & Bursary]]></title>` +
       `<link>https://jobs.example.org/jobs/nurse</link>` +
       `<description><![CDATA[<p>Scholarship funding for eligible students. RAWSECRET advert wording. Apply to awards@health.example.org by ${deadlineIso}.</p>]]></description>` +
       `<pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate></item>` +
