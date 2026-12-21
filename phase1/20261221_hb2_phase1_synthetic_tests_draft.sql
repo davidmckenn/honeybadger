@@ -93,10 +93,20 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- Check EXECUTE privileges for all four functions, not only one representative.
   IF has_function_privilege('anon','public.hb2_increment_rate_limit(text,text,timestamp with time zone)','EXECUTE')
      OR has_function_privilege('authenticated','public.hb2_increment_rate_limit(text,text,timestamp with time zone)','EXECUTE')
-     OR NOT has_function_privilege('service_role','public.hb2_increment_rate_limit(text,text,timestamp with time zone)','EXECUTE') THEN
-    RAISE EXCEPTION 'Rate-limit function EXECUTE grants are incorrect';
+     OR NOT has_function_privilege('service_role','public.hb2_increment_rate_limit(text,text,timestamp with time zone)','EXECUTE')
+     OR has_function_privilege('anon','public.hb2_consume_login_token(text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.hb2_consume_login_token(text)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.hb2_consume_login_token(text)','EXECUTE')
+     OR has_function_privilege('anon','public.hb2_claim_send_slot(uuid,text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.hb2_claim_send_slot(uuid,text)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.hb2_claim_send_slot(uuid,text)','EXECUTE')
+     OR has_function_privilege('anon','public.hb2_cleanup_expired_artifacts()','EXECUTE')
+     OR has_function_privilege('authenticated','public.hb2_cleanup_expired_artifacts()','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.hb2_cleanup_expired_artifacts()','EXECUTE') THEN
+    RAISE EXCEPTION 'One or more HB2 function EXECUTE grants are incorrect';
   END IF;
 
   -- Test setting is created/updated inside this transaction only.
@@ -116,6 +126,24 @@ BEGIN
   END IF;
   IF public.hb2_consume_login_token(repeat('c',64)) IS NOT NULL THEN
     RAISE EXCEPTION 'Login token was consumed more than once';
+  END IF;
+
+  -- Expired and invalidated tokens must not be consumed.
+  INSERT INTO public.hb2_login_tokens(
+    applicant_id,token_hash,created_at,expires_at
+  ) VALUES (
+    v_applicant,repeat('f',64),now()-interval '8 days',
+    now()-interval '8 days'+interval '10 minutes'
+  );
+  IF public.hb2_consume_login_token(repeat('f',64)) IS NOT NULL THEN
+    RAISE EXCEPTION 'Expired login token was consumed';
+  END IF;
+
+  INSERT INTO public.hb2_login_tokens(
+    applicant_id,token_hash,invalidated_at
+  ) VALUES (v_applicant,repeat('9',64),now());
+  IF public.hb2_consume_login_token(repeat('9',64)) IS NOT NULL THEN
+    RAISE EXCEPTION 'Invalidated login token was consumed';
   END IF;
 
   IF public.hb2_increment_rate_limit('test_scope',repeat('b',64),date_trunc('minute',now())) <> 1
