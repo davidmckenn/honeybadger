@@ -113,7 +113,7 @@ check("send cap is read from the global setting and nonnumeric values fail close
   assert.match(block, /global_daily_send_cap/);
   assert.match(block, /typeof row\.value === "number"/);
   assert.match(block, /Number\.isFinite/);
-  assert.match(block, /value: null/);
+  assert.match(block, /: null;\\s*return \\{ row, value \\}/);
 });
 
 check("zero or missing send cap blocks the dispatch batch", async () => {
@@ -141,14 +141,17 @@ check("full automation requires explicit authorisation and current consent", () 
 });
 
 check("dispatch requires database claim before provider send", () => {
-  const block = section("async function dispatchOne", "async function dispatchOutbox");
+  const block = section("async function dispatchOne", "async function dispatchCapAllowsBatch");
+  const claimed = section("async function dispatchClaimed", "// One due outbox row.");
   assert.ok(block.indexOf("hb2_claim_send_slot") >= 0);
-  assert.ok(block.indexOf("hb2_claim_send_slot") < block.indexOf("sendApplicationEmail"));
+  assert.ok(block.indexOf("hb2_claim_send_slot") < block.indexOf("dispatchClaimed"));
+  assert.ok(claimed.indexOf("sendApplicationEmail") >= 0);
 });
 
 check("applicant document storage uses private bucket and signed access", () => {
   assert.match(source, /hb2-private-documents/);
-  assert.match(source, /createSignedUrl|createSignedUploadUrl|signedUrl/i);
+  assert.match(source, /async function storageRequest[\\s\\S]{0,700}Authorization: `Bearer \\${key}`/);
+  assert.match(source, /async function storageDownload[\\s\\S]{0,180}storageRequest\\(env, "GET", storagePath\\)/);
 });
 
 check("Supabase secret is read only from server environment", () => {
@@ -161,7 +164,7 @@ check("native intake code has no Jotform webhook dependency", () => {
 });
 
 check("provider idempotency limitation remains explicitly documented", () => {
-  assert.match(source, /Brevo's transactional API has no true idempotency-key deduplication/);
+  assert.match(source, /Brevo's transactional API has no true\\s+idempotency-key deduplication/);
 });
 
 await checkAsync("Turnstile is disabled only when neither setting exists", async () => {
