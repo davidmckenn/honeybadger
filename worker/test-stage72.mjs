@@ -25,93 +25,96 @@ function check(name, fn) {
 function section(startText, endText) {
   const start = source.indexOf(startText);
   const end = source.indexOf(endText, start + startText.length);
-  assert.ok(start >= 0 && end > start, `section not found: ${startText}`);
+  assert.ok(start >= 0 && end > start, "section not found: " + startText);
   return source.slice(start, end);
 }
 
 check("current build is Stage 71", () => {
-  assert.match(source, /const BUILD_STAGE = 71;/);
+  assert.ok(source.includes("const BUILD_STAGE = 71;"));
 });
 check("public category allowlist is scholarship only", () => {
   const block = section("const CATEGORIES =", "const CATEGORY_BY_SLUG");
-  assert.match(block, /value: "scholarship"/);
-  assert.doesNotMatch(block, /value: "(?:job|grant|fellowship|internship|training|admission)"/);
+  assert.ok(block.includes('value: "scholarship"'));
+  for (const value of ["job", "grant", "fellowship", "internship", "training", "admission"]) {
+    assert.ok(!block.includes('value: "' + value + '"'));
+  }
 });
 check("public listings enforce scholarship filter regardless of caller input", () => {
   const block = section("async function listOpportunities", "async function findPublishedOpportunity");
-  assert.match(block, /category: "eq\\.scholarship"/);
-  assert.doesNotMatch(block, /options\\.categoryValue/);
+  assert.ok(block.includes('category: "eq.scholarship"'));
+  assert.ok(!block.includes("options.categoryValue"));
 });
 check("published detail lookup enforces scholarship filter", () => {
   const block = section("async function findPublishedOpportunity", "async function ");
-  assert.match(block, /category: "eq\\.scholarship"/);
+  assert.ok(block.includes('category: "eq.scholarship"'));
 });
 check("matched applicant feed is scholarship-only", () => {
   const block = section("async function matchedSectionHtml", "async function ");
-  assert.match(block, /category: "eq\\.scholarship"/);
+  assert.ok(block.includes('category: "eq.scholarship"'));
 });
 check("source catalogue is scholarship-only", () => {
-  assert.match(source, /const SOURCE_POOL = \\[([\\s\\S]*?)\\]\\.filter\\(\\(entry\\) => entry\\.category === "scholarship"\\);/);
+  assert.ok(source.includes('.filter((entry) => entry.category === "scholarship");'));
 });
 check("discovery source config rejects explicit non-scholarship categories", () => {
   const block = section("async function runDiscoveryForSource", "async function ");
-  assert.match(block, /category_default[\\s\\S]{0,180}!== "scholarship"/);
-  assert.match(block, /skipped_out_of_scope/);
+  assert.ok(block.includes("category_default"));
+  assert.ok(block.includes('!== "scholarship"'));
+  assert.ok(block.includes("skipped_out_of_scope"));
 });
 check("every extracted discovery candidate passes evidence guard before insert", () => {
   const block = section("async function processCandidate", "async function ");
-  assert.match(block, /scholarshipScopeAssessment\\(candidate, fields\\)/);
+  assert.ok(block.includes("scholarshipScopeAssessment(candidate, fields)"));
   assert.ok(block.indexOf("scholarshipScopeAssessment") < block.indexOf("insertOpportunity"));
 });
 check("manual import passes the same evidence guard before insert", () => {
   const block = section("async function handleBrowserImport", "async function ");
-  assert.match(block, /scholarshipScopeAssessment\\(preview\\.candidate, preview\\)/);
+  assert.ok(block.includes("scholarshipScopeAssessment(preview.candidate, preview)"));
   assert.ok(block.indexOf("scholarshipScopeAssessment") < block.indexOf("insertOpportunity"));
 });
-check("send cap is read from the global setting and nonnumeric values fail closed", () => {
+check("send cap is read from global setting and nonnumeric values fail closed", () => {
   const block = section("async function readSendCap", "function statCard");
-  assert.match(block, /global_daily_send_cap/);
-  assert.match(block, /typeof row\\.value === "number"/);
-  assert.match(block, /Number\\.isFinite/);
-  assert.match(block, /value: null/);
+  assert.ok(block.includes("global_daily_send_cap"));
+  assert.ok(block.includes('typeof row.value === "number"'));
+  assert.ok(block.includes("Number.isFinite"));
+  assert.ok(block.includes("value: null"));
 });
-check("zero or missing send cap blocks the dispatch batch", async () => {
+check("zero or missing send cap blocks dispatch batch", async () => {
   const block = section("async function dispatchCapAllowsBatch", "async function dispatchOutbox");
   const sandbox = { readSendCap: async () => ({ value: 0 }), console };
-  vm.runInNewContext(block + "\\nglobalThis.run = dispatchCapAllowsBatch;", sandbox);
+  vm.runInNewContext(block + "\nglobalThis.run = dispatchCapAllowsBatch;", sandbox);
   assert.equal(await sandbox.run({}), false);
   sandbox.readSendCap = async () => ({ value: null });
   assert.equal(await sandbox.run({}), false);
   sandbox.readSendCap = async () => ({ value: 5 });
   assert.equal(await sandbox.run({}), true);
 });
-check("review-first queue requires approval of the exact current content hash", () => {
+check("review-first queue requires approval of exact current content hash", () => {
   const block = section("async function queueApplicationCore", "async function ");
-  assert.match(block, /application\\.approval_status !== "approved"/);
-  assert.match(block, /approved_content_hash !== application\\.content_hash/);
+  assert.ok(block.includes('application.approval_status !== "approved"'));
+  assert.ok(block.includes("approved_content_hash !== application.content_hash"));
 });
 check("full automation requires explicit authorisation and current consent", () => {
   const block = section("async function queueApplicationCore", "async function ");
-  assert.match(block, /full_automation_authorized_at/);
-  assert.match(block, /consentCurrent\\(consents, "full_automation"\\)/);
-  assert.match(block, /consentCurrent\\(consents, "ai_processing"\\)/);
+  assert.ok(block.includes("full_automation_authorized_at"));
+  assert.ok(block.includes('consentCurrent(consents, "full_automation")'));
+  assert.ok(block.includes('consentCurrent(consents, "ai_processing")'));
 });
 check("dispatch requires database claim before provider send", () => {
   const block = section("async function dispatchOne", "async function dispatchOutbox");
-  assert.ok(block.indexOf("hb2_claim_send_slot") >= 0);
+  assert.ok(block.includes("hb2_claim_send_slot"));
   assert.ok(block.indexOf("hb2_claim_send_slot") < block.indexOf("sendApplicationEmail"));
 });
-check("applicant document storage uses private bucket", () => {
-  assert.match(source, /hb2-private-documents/);
-  assert.match(source, /createSignedUrl|createSignedUploadUrl|signedUrl/i);
+check("applicant documents use private bucket and signed access", () => {
+  assert.ok(source.includes("hb2-private-documents"));
+  assert.ok(source.toLowerCase().includes("signedurl"));
 });
-check("Supabase secret is read only from server environment", () => {
-  assert.match(source, /env\\.SUPABASE_SECRET_KEY/);
-  assert.doesNotMatch(source, /SUPABASE_SECRET_KEY\\s*[:=]\\s*["'][^"']+["']/);
+check("Supabase service secret is read from server environment", () => {
+  assert.ok(source.includes("env.SUPABASE_SECRET_KEY"));
+  assert.ok(!source.includes('SUPABASE_SECRET_KEY = "'));
 });
-check("provider idempotency limitation remains explicitly documented", () => {
-  assert.match(source, /Brevo's transactional API has no true idempotency-key deduplication/);
+check("provider idempotency limitation remains documented", () => {
+  assert.ok(source.includes("Brevo's transactional API has no true idempotency-key deduplication"));
 });
 
-console.log(`\\n${passed}/16 Stage 72 current-build checks passed`);
+console.log("\n" + passed + "/16 Stage 72 current-build checks passed");
 if (passed !== 16) process.exitCode = 1;
