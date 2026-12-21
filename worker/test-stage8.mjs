@@ -760,7 +760,7 @@ async function main() {
   });
   aiResponder = () =>
     extraction({
-      title: "Nursing Scholarship Award",
+      title: "Global Scholarship Award",
       application_email: "nurse@health.example.org",
       deadline_at: deadlineIso,
     });
@@ -768,7 +768,7 @@ async function main() {
   await cron("23 */6 * * *");
   const nurse = db.hb2_opportunities.find((o) => o.source_url.endsWith("/nurse"));
   check("rss: CDATA/entities parsed, item inserted as draft by default",
-    Boolean(nurse) && nurse.title === "Nursing Scholarship Award" &&
+    Boolean(nurse) && nurse.title === "Global Scholarship Award" &&
       nurse.status === "draft" && nurse.published_at === null);
   check("rss: deadline + email evidenced and stored",
     nurse.deadline_at.startsWith(deadlineIso) &&
@@ -1291,7 +1291,7 @@ async function main() {
       r.text.includes("badge-deadline-urgent") &&
       r.text.includes("Closes in 2 days") &&
       />B</.test(r.text));
-  r = await call("/opportunities/jobs");
+  r = await call("/opportunities/scholarships");
   check("browse: rows carry logo/tile, expired excluded",
     r.text.includes("opp-logo") && !r.text.includes("Expired Newest"));
   r = await call("/search?q=closing");
@@ -1366,7 +1366,7 @@ async function main() {
       base_url: "https://jobs.example.org",
       adapter: "rss",
       feed_url: "https://jobs.example.org/feed.xml",
-      category_default: "job",
+      category_default: "scholarship",
       country_default: "sl",
       auto_publish: "yes",
       trusted_auto_publish: "yes",
@@ -1382,7 +1382,7 @@ async function main() {
       configured.is_active === true &&
       configured.config.adapter === "rss" &&
       configured.config.feed_url === "https://jobs.example.org/feed.xml" &&
-      configured.config.category_default === "job" &&
+      configured.config.category_default === "scholarship" &&
       configured.config.country_default === "SL" &&
       configured.config.auto_publish === true &&
       configured.config.trusted_auto_publish === true &&
