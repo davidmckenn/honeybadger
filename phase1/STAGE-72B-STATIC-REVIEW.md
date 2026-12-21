@@ -61,3 +61,20 @@ This pass is a manual static inspection, not a successful syntax-validation or e
 ## Safety status
 
 No SQL has been executed. No database, Storage, Worker, secret, deployment, or traffic changes were made. Production remains out of scope. This package is for review only and requires separate founder approval of the exact file versions before any execution.
+
+
+## Third-pass review — rollback and synthetic tests
+
+The rollback draft's drop order matches the specification's dependency-safe order: functions first, then outbox, events, documents, applications, saved opportunities, consents, admin sessions, opportunities, sources, audit logs, settings, admin allowlist, rate limits, applicant sessions, login tokens and applicants. It uses `RESTRICT`, is transaction-wrapped, and correctly warns that Storage objects are not removed. No rollback defect was found in this static pass.
+
+The synthetic test draft covers the principal behavior cases listed in the specification, and its final statement is `ROLLBACK`. However, it is not yet a complete acceptance suite. The following gaps were found:
+
+1. **PUBLIC privilege assertions are missing.** The test checks `anon` and `authenticated` table/function access and checks selected `service_role` table privileges, but it does not independently inspect effective ACL entries for the PostgreSQL `PUBLIC` pseudo-role. The migration does revoke from PUBLIC; the test should verify that explicitly through catalog ACL inspection.
+2. **Function privilege verification is not fully exact.** It checks EXECUTE for the three named roles on all four functions, but does not assert the PUBLIC ACL state directly or inspect unexpected grantees. The acceptance test should compare effective ACLs against the intended allowlist.
+3. **Fail-closed missing-setting case is not exercised.** The function draft appears to treat a missing cap row as zero, but the synthetic tests only insert a zero-valued setting. Add a test that removes the setting row inside the rollback transaction, verifies `global_cap_zero`, then restores a test setting for later cases.
+4. **Non-numeric cap case is not exercised.** Add a test setting a non-numeric JSON value and verify it blocks as `global_cap_zero`.
+5. **Unpublished opportunity case is not separately exercised.** The test covers an expired published opportunity, but not an unpublished opportunity with no expired deadline.
+6. **Blocked-event behavior is not asserted.** The function specification says blocked claims write a `send_blocked` event with the reason. Tests should assert the event for representative block reasons and ensure details contain no raw personal data.
+7. **Function-level not-found path needs a specification decision/clarification.** The current claim function returns `not_found` immediately when the application or matching outbox row is absent, before inserting `send_blocked`. The specification says every blocked claim writes a `send_blocked` event, but an absent application provides no valid event foreign key. For a present application with a missing/mismatched outbox row, an event can be recorded; for a missing application, the specification should clarify whether an audit-only record or no event is intended. Do not silently alter this behavior.
+
+These are review/test-package gaps, not evidence that SQL has executed or that a database has changed. The stale-claim recovery mismatch and daily-cap accounting decision recorded above remain open. The full column/constraint/index/function/retention comparison and PostgreSQL parser validation are still outstanding.
