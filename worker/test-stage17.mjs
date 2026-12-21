@@ -726,21 +726,21 @@ check("detail: nav bar with back, breadcrumb, home",
   r.text.includes('<a class="page-nav-back" href="/" aria-label="Back to home">') &&
   r.text.includes('<ol class="page-crumbs">') &&
   r.text.includes('<li><a href="/">Home</a></li>') &&
-  r.text.includes('<li><a href="/opportunities/jobs">Jobs</a></li>') &&
+  r.text.includes('<li><a href="/opportunities/scholarships">Jobs</a></li>') &&
   r.text.includes(`<span class="page-crumb-current" aria-current="page">${opportunity.title}</span>`) &&
   r.text.includes('<a class="page-nav-home" href="/" aria-label="Home">'));
 
 // Detail from search: back returns to the exact search.
-const searchFrom = encodeURIComponent("/search?q=programme&page=2");
+const searchFrom = encodeURIComponent("/search?q=scholarship&page=2");
 r = await call(`/opportunity/${opportunity.id}?from=${searchFrom}`);
 check("detail: back returns to search results with query+page",
-  r.text.includes('href="/search?q=programme&amp;page=2"') &&
+  r.text.includes('href="/search?q=scholarship&amp;page=2"') &&
   r.text.includes('aria-label="Back to search results"'));
 
 // Detail with no from/referer: back to category browse.
 r = await call(`/opportunity/${opportunity.id}`);
 check("detail: no return path falls back to category browse",
-  r.text.includes('<a class="page-nav-back" href="/opportunities/jobs" aria-label="Back to jobs">'));
+  r.text.includes('<a class="page-nav-back" href="/opportunities/scholarships" aria-label="Back to scholarships">'));
 
 // Same-site referer listing page is honoured when no from parameter.
 r = await call(`/opportunity/${opportunity.id}`, {
@@ -763,7 +763,7 @@ for (const evil of [
     `/opportunity/${opportunity.id}?from=${encodeURIComponent(evil)}`,
   );
   check(`detail: return path rejected (${evil.slice(0, 28)})`,
-    r.text.includes('<a class="page-nav-back" href="/opportunities/jobs"') &&
+    r.text.includes('<a class="page-nav-back" href="/opportunities/scholarships"') &&
     !r.text.includes("evil.example"));
 }
 // Cross-site referer rejected too.
@@ -771,18 +771,18 @@ r = await call(`/opportunity/${opportunity.id}`, {
   headers: { Referer: "https://evil.example/saved" },
 });
 check("detail: cross-site referer rejected",
-  r.text.includes('<a class="page-nav-back" href="/opportunities/jobs"') &&
+  r.text.includes('<a class="page-nav-back" href="/opportunities/scholarships"') &&
   !r.text.includes("evil.example"));
 
 // Category + search listings carry their own return paths; both have nav.
-r = await call("/opportunities/jobs");
+r = await call("/opportunities/scholarships");
 check("category: nav back home + links carry category return",
   r.text.includes('<a class="page-nav-back" href="/" aria-label="Back to home">') &&
-  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/opportunities/jobs")}`));
-r = await call("/search?q=programme");
+  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/opportunities/scholarships")}`));
+r = await call("/search?q=scholarship");
 check("search: nav back home + links carry search return",
   r.text.includes('class="page-nav"') &&
-  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/search?q=programme")}`));
+  r.text.includes(`/opportunity/${opportunity.id}?from=${encodeURIComponent("/search?q=scholarship")}`));
 
 // Saved: nav + return path.
 db.hb2_saved_opportunities.push(applyDefaults("hb2_saved_opportunities", {
