@@ -1,19 +1,7 @@
 -- HONEYBADGER staging-only HB2 baseline generated from the verified production catalog.
 -- NON-PRODUCTION TARGET ONLY: honeybadger-staging (wnpvtawsynfviaeoxdtk).
 -- Never apply this file to production. Schema and ACL definitions only; no applicant rows or secrets.
--- Existing legacy hb_* objects are not altered. Preflight aborts if any hb2_* table/function already exists.
-
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname LIKE 'hb2_%') THEN
-    RAISE EXCEPTION 'HB2 staging baseline aborted: an hb2_* table already exists; reconcile instead of overwriting';
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'hb2_%') THEN
-    RAISE EXCEPTION 'HB2 staging baseline aborted: an hb2_* function already exists; reconcile instead of overwriting';
-  END IF;
-  IF EXISTS (SELECT 1 FROM storage.buckets WHERE id LIKE 'hb2-%') THEN
-    RAISE EXCEPTION 'HB2 staging baseline aborted: an hb2-* storage bucket already exists; reconcile instead of overwriting';
-  END IF;
-END $;
+-- Existing legacy hb_* objects are not altered. CREATE statements and unique bucket IDs fail rather than overwrite any existing HB2 object.
 
 CREATE TABLE public."hb2_admin_allowlist" (
   "id" uuid DEFAULT gen_random_uuid() NOT NULL,
