@@ -59,6 +59,12 @@ Draft files have been added for review:
 
 Static inventory confirms 16 table declarations and four function declarations. Stage 72B is **not complete**: line-by-line review and syntax validation remain, and the static review records a blocking stale-claim recovery mismatch between the cleanup function and send-claim precondition. Resolve that specification gap before approval or execution.
 
+### 72B additional review notes
+
+- The synthetic test draft was expanded to cover expired and invalidated login tokens and EXECUTE privileges for all four functions. These remain draft tests; they have not been run.
+- The written specification explicitly defines daily-cap counting as outbox rows in `sending` or `sent`. A later `failed` status no longer counts. The draft follows that exact rule; the specification itself flags this as a product decision required before any positive cap. The global cap remains zero.
+- Cleanup still has an unresolved specification mismatch: it resets stale outbox rows to `pending` but leaves the matching application in `sending`, while the claim function requires application status `queued`. Do not alter the SQL until the owner confirms the recovery transition.
+
 ### 72C — Separate staging seed and bucket operation
 Only after migration verification, prepare separate idempotent statements for:
 - `global_daily_send_cap = 0`;
