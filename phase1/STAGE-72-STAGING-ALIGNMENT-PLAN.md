@@ -123,3 +123,23 @@ Key release findings:
 - The production schema mismatch makes the current Phase 1 draft unsafe to apply to production as-is.
 
 **Release decision: NO-GO.** Do not merge/promote Stage 71, execute the Phase 1 draft against production, or change Worker traffic until the schema/Worker contract is reconciled and the outstanding release gates are satisfied. The audit used read-only catalog queries and did not modify either database or the deployed Worker.
+
+
+### 72F — Migration-history reconciliation
+
+- Reviewed all eight checked-in HB2 forward SQL artifacts and their declared dependency sequence.
+- Confirmed the Stage 72 branch and repository `main` do not contain the exact SQL files named in production's migration history.
+- Confirmed production migration version/name records do not match the HB2 review artifact filenames.
+- Recorded the limitation and the replay blocker in `phase1/STAGE-72F-MIGRATION-HISTORY-RECONCILIATION.md`.
+- No database writes were performed.
+
+### 72G — Live schema catalog verification
+
+- Queried production and staging catalogs read-only.
+- Production: 25 HB2 tables, 286 columns, 181 constraints, 74 indexes, RLS enabled on all 25, zero policies, zero triggers, five SECURITY INVOKER HB2 functions.
+- Production has two HB2 buckets: private documents (private, 20 MiB) and public assets (public, 2 MiB).
+- Staging: zero HB2 tables, columns, constraints, indexes, policies, triggers or functions; its separate 18-entry migration history and legacy `hb_*` objects remain.
+- Recorded the table-by-table column counts, function signatures, migration names and exact baseline in `phase1/STAGE-72G-LIVE-SCHEMA-CATALOG-VERIFICATION.md`.
+- No database, bucket, Worker, secret, or deployment changes were performed.
+
+**Current blocker:** exact applied SQL bodies for production's eight migration versions and staging's 18 migration versions are not present in the repository. Do not treat the eight HB2 review files as their substitutes. The next safe action is to recover those original migration bodies or a trusted schema-only export, then reconcile them with the Worker contract before creating a staging-only forward migration.
