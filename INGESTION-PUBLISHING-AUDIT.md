@@ -154,3 +154,23 @@ The updated Worker was fetched from the branch after both commits. Static verifi
 **Not yet complete:** excluded-category strings and job-oriented source definitions remain in parts of the legacy source catalogue and language dictionaries; ATS/job-specific adapters and some older source records need a deliberate compatibility review. Public/admin UI copy and the full source catalogue still require cleanup. Existing historical database records have not been changed.
 
 **Testing limitation:** the repository test harness is present in GitHub but the project is not mounted in an executable local workspace in this session. No Node test suite has been run. Static fetch-and-check verification is not a substitute for runtime tests. Before further release work, run the local Worker test suite and add category-specific regression tests covering all insertion paths, invalid categories, legacy records, and publication/listing guards.
+
+
+## 9. Source catalogue and interface cleanup progress
+
+Development-only implementation commit:
+
+- `8f2f48e0425d9f5f6db7db516f1019dd8224a540` — removed out-of-scope job, internship, training, and admissions entries from the built-in source catalogue; mapped the catalogue's grant/funding sources to the canonical `development_project_funding` category; retained scholarship and fellowship sources; retained mixed feeds only as mixed sources requiring item-level classification; removed ATS job-board discovery from the advertised adapter and route order; reduced the interface language registry and dictionary to English; replaced the public search description with the three-category product scope.
+
+Static verification after the commit:
+- The fetched Worker blob is `2e0243aed9aaa29de7ceca634d45ba8de63ed5c4`.
+- The category labels in the UI dictionary are exactly Scholarships, Fellowships, and Development Projects & Funding.
+- The language registry and translation dictionary contain English only.
+- The built-in source pool contains no explicit job, internship, training, admissions, or legacy `grant` category assignments.
+- The expansion catalogue retains 19 scholarship sources, 4 fellowship sources, 9 development-project/funding sources, and 3 mixed sources. The base catalogue retains scholarship, fellowship, development-project/funding, and mixed sources.
+- The ATS adapter is no longer offered as a supported discovery adapter or included in route order. Legacy ATS-related helper code and historical database source records have not been deleted.
+- The three mixed feeds remain intentionally mixed; every extracted item must still pass the canonical category guard before insertion/publication. Mixed does not mean publishable without classification.
+
+**Important compatibility boundary:** the catalogue edit changes only the development branch's built-in source definitions. It does not update, delete, activate, or deactivate any existing Supabase source rows. Existing source records and historical opportunities remain untouched.
+
+**Remaining work:** inspect any remaining UI/admin text and source-specific discovery behaviour; implement category-specific regression tests; obtain an executable local checkout and run the Worker test suite. No runtime tests, deployment, database migration, source activation, or production mutation has occurred.
