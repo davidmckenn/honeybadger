@@ -591,14 +591,14 @@ function seedOpportunity(overrides = {}) {
   const opportunity = applyDefaults("hb2_opportunities", {
     id: randomUUID(),
     source_id: sourceId(),
-    title: "Synthetic Programme Officer",
+    title: "Synthetic Scholarship Award",
     organization: "Synthetic Relief Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: "Freetown",
-    source_url: `https://example.invalid/jobs/${randomUUID()}`,
-    application_email: "jobs@synthetic.example.invalid",
-    rewritten_summary: "A synthetic programme role in Sierra Leone.",
+    source_url: `https://example.invalid/scholarships/${randomUUID()}`,
+    application_email: "awards@synthetic.example.invalid",
+    rewritten_summary: "A synthetic scholarship award for eligible applicants in Sierra Leone.",
     deadline_at: daysFromNow(30).toISOString(),
     status: "published",
     published_at: nowIso(),
@@ -664,7 +664,7 @@ function futureDateText(days) {
 
 reset();
 let r = await call("/health");
-check("health: stage 65", r.text.includes('"stage":70'));
+check("health: stage 71", r.text.includes('"stage":71'));
 
 const templated = seedOpportunity({
   title: "Synthetic Fully Funded Scholarship",
@@ -721,7 +721,7 @@ db.hb2_sources.push(feedSource);
 const copiedSentence =
   "Eligible candidates must hold a recognised first degree from an accredited university";
 const feedXml = `<?xml version="1.0"?><rss version="2.0"><channel><title>S</title>` +
-  `<item><title>Global Scholars Award</title>` +
+  `<item><title>Global Scholarship Award</title>` +
   `<link>https://example.org/scholarships/global</link>` +
   `<description>Eligibility: applicants must be graduates. Benefits: fully funded, tuition covered with a stipend. Requirements: a degree and references. How to apply: submit online or email apply@example.org by ${deadlineText}.</description></item>` +
   `<item><title>Copied Criteria Award</title>` +
@@ -737,7 +737,7 @@ externalRoutes.set("https://example.org/favicon.ico", {
 aiResponder = (prompt) => {
   if (prompt.includes("Global Scholars")) {
     return {
-      title: "Global Scholars Award",
+      title: "Global Scholarship Award",
       organization: "Example Institute",
       category: "scholarship",
       country_code: null,
@@ -778,7 +778,7 @@ r = await call("/admin/discovery/run", {
   form: { csrf_token: adminAuth.csrf, source_id: feedSource.id },
 });
 const globalAward = db.hb2_opportunities.find(
-  (o) => o.title === "Global Scholars Award",
+  (o) => o.title === "Global Scholarship Award",
 );
 check("rewrite agent: template fields extracted to draft",
   Boolean(globalAward) &&
