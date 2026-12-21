@@ -367,9 +367,8 @@ function discoveryUserAgent(env) {
     (contact ? `; contact ${contact}` : "") + ")";
 }
 const DISCOVERY_UA_TOKEN = "honeybadger";
-const DISCOVERY_ADAPTERS = ["ats", "api", "rss", "reliefweb", "sitemap", "html_list", "search"];
+const DISCOVERY_ADAPTERS = ["api", "rss", "reliefweb", "sitemap", "html_list", "search"];
 const DISCOVERY_ADAPTER_LABELS = {
-  ats: "ATS job board (Greenhouse / Lever / Ashby)",
   api: "Official API (JSON)",
   rss: "RSS / Atom feed",
   reliefweb: "ReliefWeb API",
@@ -380,7 +379,7 @@ const DISCOVERY_ADAPTER_LABELS = {
 // Stage 47 autonomous posting: lawful multi-route order. A failed or
 // empty route falls through to the next; robots/terms are honored on
 // every route and login/CAPTCHA/paywall walls are never bypassed.
-const SOURCE_ROUTE_ORDER = ["ats", "api", "rss", "sitemap", "html_list", "search"];
+const SOURCE_ROUTE_ORDER = ["api", "rss", "sitemap", "html_list", "search"];
 const AUTONOMOUS_AUTHENTICITY_MIN = 85;
 // Stage 50 (Claude review gaps): apply route must belong to the
 // official/trusted domain, an admin-listed apply domain for that
@@ -1096,9 +1095,9 @@ function assetResponse(body, contentType) {
 // Server renders core strings from the hb-lang cookie on home/search/
 // category; app.js carries the same dictionary and translates every
 // data-i18n element on all pages. Missing keys fall back to English.
-const I18N_KEYS = ["newSearch", "opportunities", "scholarships", "jobs", "grants", "fellowships", "internships", "training", "admissions", "saved", "notifications", "myApplications", "documents", "settings", "account", "signIn", "createAccount", "getStarted", "theme", "language", "system", "light", "dark", "headline", "lede", "searchPlaceholder", "search", "closingSoon", "latest", "home", "back", "closeNavigation", "openNavigation", "switchToDark", "switchToLight"];
-const LANGUAGES = [{"code": "en", "name": "English", "short": "EN", "dir": "ltr"}, {"code": "kri", "name": "Krio", "short": "KRI", "dir": "ltr"}, {"code": "fr", "name": "Français", "short": "FR", "dir": "ltr"}, {"code": "es", "name": "Español", "short": "ES", "dir": "ltr"}, {"code": "ar", "name": "العربية", "short": "AR", "dir": "rtl"}, {"code": "pt", "name": "Português", "short": "PT", "dir": "ltr"}, {"code": "zh", "name": "简体中文", "short": "中文", "dir": "ltr"}, {"code": "hi", "name": "हिन्दी", "short": "HI", "dir": "ltr"}, {"code": "de", "name": "Deutsch", "short": "DE", "dir": "ltr"}, {"code": "ru", "name": "Русский", "short": "RU", "dir": "ltr"}, {"code": "ja", "name": "日本語", "short": "JA", "dir": "ltr"}, {"code": "ko", "name": "한국어", "short": "KO", "dir": "ltr"}, {"code": "it", "name": "Italiano", "short": "IT", "dir": "ltr"}, {"code": "nl", "name": "Nederlands", "short": "NL", "dir": "ltr"}, {"code": "tr", "name": "Türkçe", "short": "TR", "dir": "ltr"}, {"code": "ur", "name": "اردو", "short": "UR", "dir": "rtl"}, {"code": "bn", "name": "বাংলা", "short": "BN", "dir": "ltr"}, {"code": "sw", "name": "Kiswahili", "short": "SW", "dir": "ltr"}, {"code": "am", "name": "አማርኛ", "short": "AM", "dir": "ltr"}];
-const I18N = {"en": ["New search", "OPPORTUNITIES", "Scholarships", "Jobs", "Grants", "Fellowships", "Internships", "Training", "Admissions", "Saved", "Notifications", "My applications", "Documents", "Settings", "Account", "Sign in", "Create account", "Get Started", "Theme", "Language", "System", "Light", "Dark", "What opportunity are you looking for?", "Search verified scholarships, jobs, grants, fellowships, internships, training and admissions.", "Search opportunities", "Search", "Closing soon", "Latest opportunities", "Home", "Back", "Close navigation", "Open navigation", "Switch to dark mode", "Switch to light mode"], "kri": ["Nyu luk", "ƆPƆTYUNITI DEM", "Skɔlaship dem", "Wok dem", "Grant dem", "Fellowship dem", "Intanship dem", "Trening", "Admission dem", "Dem we yu sev", "Notifikeshɔn dem", "Mi aplikeshɔn dem", "Dɔkyumɛnt dem", "Sɛtin dem", "Akaunt", "Sign in", "Kriyet akaunt", "Bigin naw", "Tim", "Langwej", "Sistɛm", "Layt", "Dak", "Wetin yu de luk fo?", "Luk fo skɔlaship, wok, grant, fellowship, intanship, trening ɛn admission dem we dɔn verify.", "Luk fo ɔpɔtyuniti dem", "Luk", "E go klos jusnaw", "Di nyu ɔpɔtyuniti dem", "Om", "Go bak", "Klos di menyu", "Opin di menyu", "Chenj go dak mod", "Chenj go layt mod"], "fr": ["Nouvelle recherche", "OPPORTUNITÉS", "Bourses", "Emplois", "Subventions", "Bourses de recherche", "Stages", "Formations", "Admissions", "Enregistrés", "Notifications", "Mes candidatures", "Documents", "Paramètres", "Compte", "Se connecter", "Créer un compte", "Commencer", "Thème", "Langue", "Système", "Clair", "Sombre", "Quelle opportunité recherchez-vous ?", "Recherchez des bourses, emplois, subventions, stages, formations et admissions vérifiés.", "Rechercher des opportunités", "Rechercher", "Clôture bientôt", "Dernières opportunités", "Accueil", "Retour", "Fermer la navigation", "Ouvrir la navigation", "Passer en mode sombre", "Passer en mode clair"], "es": ["Nueva búsqueda", "OPORTUNIDADES", "Becas", "Empleos", "Subvenciones", "Becas de investigación", "Prácticas", "Formación", "Admisiones", "Guardados", "Notificaciones", "Mis solicitudes", "Documentos", "Ajustes", "Cuenta", "Iniciar sesión", "Crear cuenta", "Empezar", "Tema", "Idioma", "Sistema", "Claro", "Oscuro", "¿Qué oportunidad estás buscando?", "Busca becas, empleos, subvenciones, prácticas, formación y admisiones verificados.", "Buscar oportunidades", "Buscar", "Cierra pronto", "Últimas oportunidades", "Inicio", "Atrás", "Cerrar navegación", "Abrir navegación", "Cambiar a modo oscuro", "Cambiar a modo claro"], "ar": ["بحث جديد", "الفرص", "المنح الدراسية", "الوظائف", "المنح", "الزمالات", "التدريب العملي", "التدريب", "القبول", "المحفوظة", "الإشعارات", "طلباتي", "المستندات", "الإعدادات", "الحساب", "تسجيل الدخول", "إنشاء حساب", "ابدأ الآن", "المظهر", "اللغة", "النظام", "فاتح", "داكن", "ما الفرصة التي تبحث عنها؟", "ابحث عن منح دراسية ووظائف ومنح وزمالات وتدريب وقبول موثّقة.", "ابحث عن الفرص", "بحث", "يغلق قريبًا", "أحدث الفرص", "الرئيسية", "رجوع", "إغلاق التنقل", "فتح التنقل", "التبديل إلى الوضع الداكن", "التبديل إلى الوضع الفاتح"], "pt": ["Nova pesquisa", "OPORTUNIDADES", "Bolsas de estudo", "Empregos", "Subsídios", "Bolsas de investigação", "Estágios", "Formação", "Admissões", "Guardados", "Notificações", "As minhas candidaturas", "Documentos", "Definições", "Conta", "Entrar", "Criar conta", "Começar", "Tema", "Idioma", "Sistema", "Claro", "Escuro", "Que oportunidade procura?", "Pesquise bolsas, empregos, subsídios, estágios, formação e admissões verificados.", "Pesquisar oportunidades", "Pesquisar", "Fecha em breve", "Oportunidades recentes", "Início", "Voltar", "Fechar navegação", "Abrir navegação", "Mudar para modo escuro", "Mudar para modo claro"], "zh": ["新搜索", "机会", "奖学金", "工作", "补助金", "研究员项目", "实习", "培训", "招生", "已保存", "通知", "我的申请", "文件", "设置", "账户", "登录", "创建账户", "开始使用", "主题", "语言", "系统", "浅色", "深色", "您在寻找什么机会？", "搜索已验证的奖学金、工作、补助金、研究员项目、实习、培训和招生信息。", "搜索机会", "搜索", "即将截止", "最新机会", "首页", "返回", "关闭导航", "打开导航", "切换到深色模式", "切换到浅色模式"], "hi": ["नई खोज", "अवसर", "छात्रवृत्तियाँ", "नौकरियाँ", "अनुदान", "फेलोशिप", "इंटर्नशिप", "प्रशिक्षण", "प्रवेश", "सहेजे गए", "सूचनाएँ", "मेरे आवेदन", "दस्तावेज़", "सेटिंग्स", "खाता", "साइन इन करें", "खाता बनाएँ", "शुरू करें", "थीम", "भाषा", "सिस्टम", "हल्का", "गहरा", "आप किस अवसर की तलाश में हैं?", "सत्यापित छात्रवृत्तियाँ, नौकरियाँ, अनुदान, फेलोशिप, इंटर्नशिप, प्रशिक्षण और प्रवेश खोजें।", "अवसर खोजें", "खोजें", "जल्द बंद हो रहा है", "नवीनतम अवसर", "होम", "वापस", "नेविगेशन बंद करें", "नेविगेशन खोलें", "डार्क मोड पर जाएँ", "लाइट मोड पर जाएँ"], "de": ["Neue Suche", "CHANCEN", "Stipendien", "Jobs", "Fördermittel", "Fellowships", "Praktika", "Weiterbildung", "Zulassungen", "Gespeichert", "Benachrichtigungen", "Meine Bewerbungen", "Dokumente", "Einstellungen", "Konto", "Anmelden", "Konto erstellen", "Los geht's", "Design", "Sprache", "System", "Hell", "Dunkel", "Welche Chance suchen Sie?", "Suchen Sie geprüfte Stipendien, Jobs, Fördermittel, Fellowships, Praktika, Weiterbildungen und Zulassungen.", "Chancen suchen", "Suchen", "Endet bald", "Neueste Chancen", "Startseite", "Zurück", "Navigation schließen", "Navigation öffnen", "Zum Dunkelmodus wechseln", "Zum Hellmodus wechseln"], "ru": ["Новый поиск", "ВОЗМОЖНОСТИ", "Стипендии", "Вакансии", "Гранты", "Стипендии для исследователей", "Стажировки", "Обучение", "Поступление", "Сохранённое", "Уведомления", "Мои заявки", "Документы", "Настройки", "Аккаунт", "Войти", "Создать аккаунт", "Начать", "Тема", "Язык", "Система", "Светлая", "Тёмная", "Какую возможность вы ищете?", "Ищите проверенные стипендии, вакансии, гранты, стажировки, обучение и программы поступления.", "Поиск возможностей", "Найти", "Скоро закрывается", "Новые возможности", "Главная", "Назад", "Закрыть навигацию", "Открыть навигацию", "Включить тёмный режим", "Включить светлый режим"], "ja": ["新しい検索", "機会", "奨学金", "求人", "助成金", "フェローシップ", "インターンシップ", "研修", "入学", "保存済み", "通知", "私の応募", "書類", "設定", "アカウント", "サインイン", "アカウント作成", "始める", "テーマ", "言語", "システム", "ライト", "ダーク", "どのような機会をお探しですか？", "確認済みの奨学金、求人、助成金、フェローシップ、インターンシップ、研修、入学情報を検索できます。", "機会を検索", "検索", "まもなく締切", "最新の機会", "ホーム", "戻る", "ナビゲーションを閉じる", "ナビゲーションを開く", "ダークモードに切替", "ライトモードに切替"], "ko": ["새 검색", "기회", "장학금", "채용", "보조금", "펠로우십", "인턴십", "교육", "입학", "저장됨", "알림", "내 지원서", "문서", "설정", "계정", "로그인", "계정 만들기", "시작하기", "테마", "언어", "시스템", "라이트", "다크", "어떤 기회를 찾고 계신가요?", "검증된 장학금, 채용, 보조금, 펠로우십, 인턴십, 교육, 입학 정보를 검색하세요.", "기회 검색", "검색", "곧 마감", "최신 기회", "홈", "뒤로", "탐색 닫기", "탐색 열기", "다크 모드로 전환", "라이트 모드로 전환"], "it": ["Nuova ricerca", "OPPORTUNITÀ", "Borse di studio", "Lavori", "Sovvenzioni", "Borse di ricerca", "Tirocini", "Formazione", "Ammissioni", "Salvati", "Notifiche", "Le mie candidature", "Documenti", "Impostazioni", "Account", "Accedi", "Crea account", "Inizia", "Tema", "Lingua", "Sistema", "Chiaro", "Scuro", "Che opportunità stai cercando?", "Cerca borse di studio, lavori, sovvenzioni, tirocini, formazione e ammissioni verificati.", "Cerca opportunità", "Cerca", "Chiusura imminente", "Ultime opportunità", "Home", "Indietro", "Chiudi navigazione", "Apri navigazione", "Passa alla modalità scura", "Passa alla modalità chiara"], "nl": ["Nieuwe zoekopdracht", "KANSEN", "Beurzen", "Banen", "Subsidies", "Fellowships", "Stages", "Training", "Toelatingen", "Opgeslagen", "Meldingen", "Mijn sollicitaties", "Documenten", "Instellingen", "Account", "Inloggen", "Account aanmaken", "Aan de slag", "Thema", "Taal", "Systeem", "Licht", "Donker", "Welke kans zoek je?", "Zoek geverifieerde beurzen, banen, subsidies, fellowships, stages, trainingen en toelatingen.", "Zoek kansen", "Zoeken", "Sluit binnenkort", "Nieuwste kansen", "Home", "Terug", "Navigatie sluiten", "Navigatie openen", "Schakel naar donkere modus", "Schakel naar lichte modus"], "tr": ["Yeni arama", "FIRSATLAR", "Burslar", "İşler", "Hibeler", "Araştırma bursları", "Stajlar", "Eğitim", "Kabul", "Kaydedilenler", "Bildirimler", "Başvurularım", "Belgeler", "Ayarlar", "Hesap", "Giriş yap", "Hesap oluştur", "Başla", "Tema", "Dil", "Sistem", "Açık", "Koyu", "Hangi fırsatı arıyorsunuz?", "Doğrulanmış burs, iş, hibe, araştırma bursu, staj, eğitim ve kabul fırsatlarını arayın.", "Fırsat ara", "Ara", "Yakında kapanıyor", "En yeni fırsatlar", "Ana sayfa", "Geri", "Gezinmeyi kapat", "Gezinmeyi aç", "Koyu moda geç", "Açık moda geç"], "ur": ["نئی تلاش", "مواقع", "اسکالرشپس", "ملازمتیں", "گرانٹس", "فیلوشپس", "انٹرنشپس", "تربیت", "داخلے", "محفوظ شدہ", "اطلاعات", "میری درخواستیں", "دستاویزات", "ترتیبات", "اکاؤنٹ", "سائن ان کریں", "اکاؤنٹ بنائیں", "شروع کریں", "تھیم", "زبان", "سسٹم", "ہلکا", "گہرا", "آپ کس موقع کی تلاش میں ہیں؟", "تصدیق شدہ اسکالرشپس، ملازمتیں، گرانٹس، فیلوشپس، انٹرنشپس، تربیت اور داخلے تلاش کریں۔", "مواقع تلاش کریں", "تلاش کریں", "جلد بند ہو رہا ہے", "تازہ ترین مواقع", "ہوم", "واپس", "نیویگیشن بند کریں", "نیویگیشن کھولیں", "ڈارک موڈ پر جائیں", "لائٹ موڈ پر جائیں"], "bn": ["নতুন অনুসন্ধান", "সুযোগ", "বৃত্তি", "চাকরি", "অনুদান", "ফেলোশিপ", "ইন্টার্নশিপ", "প্রশিক্ষণ", "ভর্তি", "সংরক্ষিত", "বিজ্ঞপ্তি", "আমার আবেদন", "নথি", "সেটিংস", "অ্যাকাউন্ট", "সাইন ইন করুন", "অ্যাকাউন্ট তৈরি করুন", "শুরু করুন", "থিম", "ভাষা", "সিস্টেম", "হালকা", "গাঢ়", "আপনি কোন সুযোগ খুঁজছেন?", "যাচাইকৃত বৃত্তি, চাকরি, অনুদান, ফেলোশিপ, ইন্টার্নশিপ, প্রশিক্ষণ ও ভর্তি খুঁজুন।", "সুযোগ খুঁজুন", "খুঁজুন", "শীঘ্রই বন্ধ হচ্ছে", "সর্বশেষ সুযোগ", "হোম", "পিছনে", "নেভিগেশন বন্ধ করুন", "নেভিগেশন খুলুন", "ডার্ক মোডে যান", "লাইট মোডে যান"], "sw": ["Utafutaji mpya", "FURSA", "Udhamini", "Kazi", "Ruzuku", "Ufadhili wa utafiti", "Mafunzo kazini", "Mafunzo", "Udahili", "Zilizohifadhiwa", "Arifa", "Maombi yangu", "Nyaraka", "Mipangilio", "Akaunti", "Ingia", "Fungua akaunti", "Anza", "Mandhari", "Lugha", "Mfumo", "Mwanga", "Giza", "Unatafuta fursa gani?", "Tafuta udhamini, kazi, ruzuku, ufadhili, mafunzo kazini, mafunzo na udahili uliothibitishwa.", "Tafuta fursa", "Tafuta", "Inafunga hivi karibuni", "Fursa mpya zaidi", "Nyumbani", "Rudi", "Funga urambazaji", "Fungua urambazaji", "Badili kwenda hali ya giza", "Badili kwenda hali ya mwanga"], "am": ["አዲስ ፍለጋ", "ዕድሎች", "የትምህርት ድጋፍ", "ሥራዎች", "ዕርዳታ", "ፌሎሺፕ", "የሥራ ልምምድ", "ሥልጠና", "መግቢያ", "የተቀመጡ", "ማሳወቂያዎች", "የእኔ ማመልከቻዎች", "ሰነዶች", "ቅንብሮች", "መለያ", "ግባ", "መለያ ፍጠር", "ጀምር", "ገጽታ", "ቋንቋ", "ስርዓት", "ብርሃን", "ጨለማ", "ምን ዕድል እየፈለጉ ነው?", "የተረጋገጡ የትምህርት ድጋፎችን፣ ሥራዎችን፣ ዕርዳታዎችን፣ ፌሎሺፖችን፣ የሥራ ልምምዶችን፣ ሥልጠናዎችን እና መግቢያዎችን ይፈልጉ።", "ዕድሎችን ፈልግ", "ፈልግ", "በቅርቡ ይዘጋል", "አዳዲስ ዕድሎች", "መነሻ", "ተመለስ", "አሰሳ ዝጋ", "አሰሳ ክፈት", "ወደ ጨለማ ሁኔታ ቀይር", "ወደ ብርሃን ሁኔታ ቀይር"]};
+const I18N_KEYS = ["newSearch","opportunities","scholarships","fellowships","development-projects-funding","saved","notifications","myApplications","documents","settings","account","signIn","createAccount","getStarted","theme","language","system","light","dark","headline","lede","searchPlaceholder","search","closingSoon","latest","home","back","closeNavigation","openNavigation","switchToDark","switchToLight"];
+const LANGUAGES = [{"code":"en","name":"English","short":"EN","dir":"ltr"}];
+const I18N = {"en": ["New search","OPPORTUNITIES","Scholarships","Fellowships","Development Projects & Funding","Saved","Notifications","My applications","Documents","Settings","Account","Sign in","Create account","Get Started","Theme","Language","System","Light","Dark","Find global opportunities","Discover verified scholarships, fellowships, and development projects & funding from trusted sources worldwide.","Search opportunities","Search","Closing soon","Latest opportunities","Home","Back","Close navigation","Open navigation","Switch to dark mode","Switch to light mode"]};
 const LANGUAGE_BY_CODE = new Map(LANGUAGES.map((l) => [l.code, l]));
 
 function validLanguage(code) {
@@ -12959,56 +12958,6 @@ async function handleSourceUpdate(request, env, url, admin, id) {
 
 const SOURCE_POOL_BASE = [
   {
-    id: "reliefweb-jobs",
-    name: "ReliefWeb Jobs",
-    description:
-      "Humanitarian and development jobs from the UN OCHA ReliefWeb service.",
-    category: "job",
-    sector: "ngo_un",
-    adapter: "rss",
-    feedUrl: "https://reliefweb.int/jobs/rss.xml",
-    homepage: "https://reliefweb.int/jobs",
-    termsNote:
-      "ReliefWeb content is provided for humanitarian information sharing; " +
-      "review the ReliefWeb terms before activating.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: the jobs RSS path is not disallowed.",
-    region: "Global",
-  },
-  {
-    id: "reliefweb-jobs-africa",
-    name: "ReliefWeb Jobs — Africa",
-    description:
-      "ReliefWeb humanitarian jobs filtered to the Africa region.",
-    category: "job",
-    sector: "ngo_un",
-    adapter: "rss",
-    feedUrl:
-      "https://reliefweb.int/jobs/rss.xml?search=region%3A%22Africa%22",
-    homepage: "https://reliefweb.int/jobs",
-    termsNote:
-      "Same ReliefWeb terms as the main jobs feed; review before activating.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: the jobs RSS path is not disallowed.",
-    region: "Africa",
-  },
-  {
-    id: "reliefweb-training",
-    name: "ReliefWeb Training",
-    description:
-      "Training courses and learning opportunities in the humanitarian sector.",
-    category: "training",
-    sector: "ngo_un",
-    adapter: "rss",
-    feedUrl: "https://reliefweb.int/training/rss.xml",
-    homepage: "https://reliefweb.int/training",
-    termsNote:
-      "Review the ReliefWeb terms before activating.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: the training RSS path is not disallowed.",
-    region: "Global",
-  },
-  {
     id: "opportunitydesk",
     name: "OpportunityDesk",
     description:
@@ -13079,7 +13028,7 @@ const SOURCE_POOL_BASE = [
     name: "Funds for NGOs",
     description:
       "Grants and funding calls for NGOs and community organisations.",
-    category: "grant",
+    category: "development_project_funding",
     sector: "aggregator",
     adapter: "rss",
     feedUrl: "https://www.fundsforngos.org/feed/",
@@ -13111,78 +13060,6 @@ const SOURCE_POOL_BASE = [
     region: "Global (developing countries)",
   },
   {
-    id: "ngo-jobs-africa",
-    name: "NGO Jobs in Africa",
-    description: "NGO and development jobs across Africa.",
-    category: "job",
-    sector: "aggregator",
-    adapter: "rss",
-    feedUrl: "https://ngojobsinafrica.com/feed/",
-    homepage: "https://ngojobsinafrica.com/",
-    termsNote:
-      "Aggregator listings; review the site terms before activating.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: /admin and /login disallowed; " +
-      "the feed path is allowed.",
-    region: "Africa",
-  },
-  {
-    id: "ngo-jobs-sierra-leone",
-    name: "NGO Jobs in Africa — Sierra Leone",
-    description:
-      "NGO Jobs in Africa listings matching Sierra Leone.",
-    category: "job",
-    sector: "aggregator",
-    adapter: "rss",
-    feedUrl: "https://ngojobsinafrica.com/?s=Sierra+Leone&feed=rss2",
-    homepage: "https://ngojobsinafrica.com/",
-    termsNote:
-      "Aggregator listings; review the site terms before activating.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: the feed path is allowed.",
-    region: "Sierra Leone",
-    countryDefault: "SL",
-  },
-  {
-    id: "careers-sl",
-    name: "Careers.sl",
-    description: "Sierra Leone job board listings page.",
-    category: "job",
-    sector: "aggregator",
-    adapter: "html_list",
-    feedUrl: "https://careers.sl/jobs",
-    homepage: "https://careers.sl/",
-    linkPattern: "/jobs/*",
-    termsNote:
-      "Local job board; review the site terms before activating. " +
-      "The listing page is app-rendered, so discovery may find few " +
-      "links until the board exposes more server-side links.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: Allow / for all agents " +
-      "(admin/employer/payment paths disallowed).",
-    region: "Sierra Leone",
-    countryDefault: "SL",
-  },
-  {
-    id: "idealist-jobs",
-    name: "Idealist Jobs",
-    description:
-      "Nonprofit and social-impact jobs, mostly North America and remote.",
-    category: "job",
-    sector: "aggregator",
-    adapter: "html_list",
-    feedUrl: "https://www.idealist.org/en/jobs",
-    homepage: "https://www.idealist.org/",
-    linkPattern: "/en/job/*",
-    termsNote:
-      "Review the Idealist terms before activating. The listing page " +
-      "is app-rendered, so discovery may find few links.",
-    robotsNote:
-      "robots.txt checked 2026-12-13: jobs path not disallowed for " +
-      "general agents.",
-    region: "Global (mostly North America)",
-  },
-  {
     id: "youth-opportunities",
     name: "Youth Opportunities",
     description:
@@ -13200,18 +13077,14 @@ const SOURCE_POOL_BASE = [
     robotsNote:
       "robots.txt checked 2026-12-13: only /wp-admin/ is disallowed.",
     region: "Global",
-  },
+  }
 ];
 
 const POOL_CATEGORY_LABELS = {
-  job: "Jobs",
   scholarship: "Scholarships",
-  grant: "Grants",
   fellowship: "Fellowships",
-  internship: "Internships",
-  training: "Training",
-  admission: "Admissions",
-  mixed: "Mixed",
+  development_project_funding: "Development Projects & Funding",
+  mixed: "Mixed — classify each item individually",
 };
 
 // Stage 30 expansion: every entry below was verified live on
@@ -13222,32 +13095,6 @@ const POOL_CATEGORY_LABELS = {
 // [id, name, category, sector, region, adapter, feedUrl, homepage,
 //  linkPattern, robotsNote]
 const SOURCE_POOL_EXPANSION_ROWS = [
-  ["unicef-careers", "UNICEF Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.unicef.org/careers", "https://www.unicef.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["who-careers", "WHO Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.who.int/careers", "https://www.who.int/", "/careers/*", "robots.txt returned 406 on 2026-12-13, so robots permission could not be confirmed; discovery fails closed if robots cannot be read."],
-  ["wfp-careers", "WFP Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.wfp.org/careers", "https://www.wfp.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["fao-employment", "FAO Employment", "job", "ngo_un", "Worldwide", "html_list", "https://www.fao.org/employment/en/", "https://www.fao.org/", "/employment/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["unesco-careers", "UNESCO Careers", "job", "ngo_un", "Worldwide", "html_list", "https://careers.unesco.org/", "https://www.unesco.org/", "/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["ilo-jobs", "ILO Jobs", "job", "ngo_un", "Worldwide", "html_list", "https://jobs.ilo.org/", "https://www.ilo.org/", "/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["world-bank-careers", "World Bank Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.worldbank.org/en/about/careers", "https://www.worldbank.org/", "/*careers*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["eu-careers", "EU Careers (EPSO)", "job", "government", "Europe", "html_list", "https://eu-careers.europa.eu/en", "https://eu-careers.europa.eu/", "/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["african-union-careers", "African Union Careers", "job", "government", "Africa", "html_list", "https://jobs.au.int/", "https://jobs.au.int/", "/en/careers*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents. Content-Signal: search=yes, ai-train=no, use=reference — admin must review before activating."],
-  ["ecowas-careers", "ECOWAS Careers", "job", "government", "West Africa", "html_list", "https://ecowas.int/careers/", "https://ecowas.int/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["oxfam-jobs", "Oxfam Jobs", "job", "ngo_un", "Worldwide", "html_list", "https://www.oxfam.org/en/take-action/jobs", "https://www.oxfam.org/", "/en/jobs*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["plan-careers", "Plan International Careers", "job", "ngo_un", "Worldwide", "html_list", "https://plan-international.org/about/jobs/", "https://plan-international.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["care-careers", "CARE Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.care.org/careers/", "https://www.care.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["irc-careers", "IRC Careers", "job", "ngo_un", "Worldwide", "html_list", "https://careers.rescue.org/", "https://careers.rescue.org/", "/careers*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["nrc-careers", "NRC Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.nrc.no/careers/", "https://www.nrc.no/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["actionaid-jobs", "ActionAid Jobs", "job", "ngo_un", "Worldwide", "html_list", "https://actionaid.org/jobs", "https://actionaid.org/", "/jobs*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["psi-careers", "PSI Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.psi.org/careers/", "https://www.psi.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["google-careers", "Google Careers", "job", "private", "Worldwide", "html_list", "https://www.google.com/about/careers/applications/jobs/results/", "https://www.google.com/about/careers/", "/about/careers/applications/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["microsoft-careers", "Microsoft Careers", "job", "private", "Worldwide", "html_list", "https://careers.microsoft.com/v2/global/en/home.html", "https://careers.microsoft.com/", "/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["amazon-jobs", "Amazon Jobs", "job", "private", "Worldwide", "html_list", "https://www.amazon.jobs/en/", "https://www.amazon.jobs/", "/en/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["shell-careers", "Shell Careers", "job", "private", "Worldwide", "html_list", "https://www.shell.com/careers.html", "https://www.shell.com/", "/careers*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["standard-chartered-careers", "Standard Chartered Careers", "job", "private", "Worldwide / Africa", "html_list", "https://www.sc.com/en/careers/", "https://www.sc.com/", "/en/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["unwomen-careers", "UN Women Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.unwomen.org/en/about-us/employment", "https://www.unwomen.org/", "/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["fhi360-careers", "FHI 360 Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.fhi360.org/careers", "https://www.fhi360.org/", "/careers*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["jhpiego-careers", "Jhpiego Careers", "job", "ngo_un", "Worldwide", "html_list", "https://www.jhpiego.org/careers/", "https://www.jhpiego.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["concern-jobs", "Concern Worldwide Jobs", "job", "ngo_un", "Worldwide", "html_list", "https://www.concern.net/vacancies", "https://www.concern.net/", "/jobs*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
   ["fulbright-foreign-student", "Fulbright Foreign Student Program", "scholarship", "government", "Worldwide", "html_list", "https://foreign.fulbrightonline.org/", "https://foreign.fulbrightonline.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
   ["daad-scholarships", "DAAD Scholarship Database", "scholarship", "government", "Worldwide", "html_list", "https://www.daad.de/en/study-and-research-in-germany/scholarships/", "https://www.daad.de/en/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
   ["erasmus-mundus", "Erasmus Mundus Joint Masters", "scholarship", "government", "Worldwide", "html_list", "https://erasmus-plus.ec.europa.eu/opportunities/individuals/students/erasmus-mundus-joint-masters", "https://erasmus-plus.ec.europa.eu/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
@@ -13274,52 +13121,15 @@ const SOURCE_POOL_EXPANSION_ROWS = [
   ["irex-programs", "IREX Programs", "mixed", "ngo_un", "Worldwide", "html_list", "https://www.irex.org/", "https://www.irex.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
   ["opportunities-circle", "Opportunities Circle", "mixed", "aggregator", "Worldwide", "rss", "https://opportunitiescircle.com/feed/", "https://opportunitiescircle.com/", "", "robots.txt checked 2026-12-13: feed path allowed (RSS body verified)."],
   ["opportunities-for-youth", "Opportunities for Youth", "mixed", "aggregator", "Worldwide", "rss", "https://opportunitiesforyouth.org/feed/", "https://opportunitiesforyouth.org/", "", "robots.txt checked 2026-12-13: feed path allowed."],
-  ["grants-gov", "Grants.gov", "grant", "government", "United States", "html_list", "https://www.grants.gov/", "https://www.grants.gov/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed. App-rendered portal; discovery may find few links."],
-  ["eu-funding-tenders", "EU Funding and Tenders Portal", "grant", "government", "Europe / Worldwide", "html_list", "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals", "https://ec.europa.eu/info/funding-tenders/opportunities/portal/", "/info/funding-tenders/*", "robots.txt checked 2026-12-13: listing path not disallowed. App-rendered portal; discovery may find few links."],
-  ["ukri-funding", "UKRI Funding Opportunities", "grant", "government", "United Kingdom / Worldwide", "html_list", "https://www.ukri.org/opportunity/", "https://www.ukri.org/", "/opportunity/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["wellcome-funding", "Wellcome Research Funding Schemes", "grant", "ngo_un", "Worldwide", "html_list", "https://wellcome.org/grant-funding/schemes", "https://wellcome.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["idrc-funding", "IDRC Funding", "grant", "government", "Worldwide / Africa", "html_list", "https://idrc-crdi.ca/en/funding", "https://idrc-crdi.ca/en/", "/en/funding*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["gates-foundation-grants", "Gates Foundation Grant Opportunities", "grant", "ngo_un", "Worldwide / Africa", "html_list", "https://www.gatesfoundation.org/about/how-we-work/grant-opportunities", "https://www.gatesfoundation.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["ford-foundation-grants", "Ford Foundation Grants", "grant", "ngo_un", "Worldwide", "html_list", "https://www.fordfoundation.org/work/our-grants/", "https://www.fordfoundation.org/", "/work/our-grants/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["open-society-grants", "Open Society Foundations Grants", "grant", "ngo_un", "Worldwide", "html_list", "https://www.opensocietyfoundations.org/grants", "https://www.opensocietyfoundations.org/", "/grants*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["tony-elumelu", "Tony Elumelu Foundation", "grant", "private", "Africa", "rss", "https://www.tonyelumelufoundation.org/feed/", "https://www.tonyelumelufoundation.org/", "", "robots.txt checked 2026-12-13: only /wp-admin/ disallowed for general agents; feed allowed."],
-  ["world-bank-internship", "World Bank Group Internship and Talent Programs", "internship", "ngo_un", "Worldwide", "html_list", "https://www.worldbank.org/en/about/careers/programs-and-internships/internship", "https://www.worldbank.org/", "/*careers*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["unicef-internships", "UNICEF Internships", "internship", "ngo_un", "Worldwide", "html_list", "https://www.unicef.org/careers/internships", "https://www.unicef.org/", "/careers/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["un-careers-internships", "UN Careers (internships and jobs)", "internship", "ngo_un", "Worldwide", "html_list", "https://careers.un.org/", "https://careers.un.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed. App-rendered portal; discovery may find few links."],
-  ["google-student-careers", "Google Student Careers", "internship", "private", "Worldwide", "html_list", "https://www.google.com/about/careers/applications/students/", "https://www.google.com/about/careers/", "/about/careers/applications/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["microsoft-student-careers", "Microsoft Student Careers", "internship", "private", "Worldwide", "html_list", "https://careers.microsoft.com/v2/global/en/students", "https://careers.microsoft.com/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["idealist-internships", "Idealist Internships", "internship", "aggregator", "Worldwide", "html_list", "https://www.idealist.org/en/internships", "https://www.idealist.org/", "/en/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["unitar-training", "UNITAR Events and Training", "training", "ngo_un", "Worldwide", "html_list", "https://unitar.org/event", "https://unitar.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["itcilo-courses", "ITCILO Courses", "training", "ngo_un", "Worldwide", "html_list", "https://www.itcilo.org/courses", "https://www.itcilo.org/", "/courses*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["unssc-courses", "UNSSC Courses", "training", "ngo_un", "Worldwide", "html_list", "https://www.unssc.org/courses", "https://www.unssc.org/", "/courses*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["grow-with-google-ssa", "Grow with Google Sub-Saharan Africa", "training", "private", "Africa", "html_list", "https://grow.google/intl/ssa/", "https://grow.google/", "/intl/ssa*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["alison-courses", "Alison Courses", "training", "private", "Worldwide", "html_list", "https://alison.com/courses", "https://alison.com/", "/courses*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["commonwealth-of-learning", "Commonwealth of Learning", "training", "ngo_un", "Commonwealth", "rss", "https://www.col.org/feed/", "https://www.col.org/", "", "robots.txt checked 2026-12-13: empty Disallow; feed allowed."],
-  ["njala-university", "Njala University", "admission", "university", "Sierra Leone", "html_list", "https://njala.edu.sl/", "https://njala.edu.sl/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["ashesi-admissions", "Ashesi University Admissions", "admission", "university", "Ghana / Africa", "html_list", "https://www.ashesi.edu.gh/admissions/", "https://www.ashesi.edu.gh/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["african-leadership-university", "African Leadership University", "admission", "university", "Africa", "rss", "https://www.alueducation.com/feed/", "https://www.alueducation.com/", "", "robots.txt checked 2026-12-13: feed path allowed."],
-  ["university-of-the-people", "University of the People Admissions", "admission", "university", "Worldwide", "html_list", "https://www.uopeople.edu/admissions/", "https://www.uopeople.edu/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["ucas", "UCAS Applying", "admission", "aggregator", "United Kingdom", "html_list", "https://www.ucas.com/applying", "https://www.ucas.com/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["common-app", "Common App", "admission", "aggregator", "United States / Worldwide", "html_list", "https://www.commonapp.org/apply", "https://www.commonapp.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
-  ["unfpa-jobs", "UNFPA Jobs", "job", "ngo_un", "Worldwide", "html_list", "https://www.unfpa.org/jobs", "https://www.unfpa.org/", "/jobs/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["ifad-work", "IFAD Work With Us", "job", "ngo_un", "Worldwide", "html_list", "https://www.ifad.org/en/work-with-us", "https://www.ifad.org/", "/*work-with-us*/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["comesa-careers", "COMESA Careers", "job", "government", "Africa", "html_list", "https://www.comesa.int/company-overview-2/careers/", "https://www.comesa.int/", "/*career*/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["igad-careers", "IGAD Careers", "job", "government", "East Africa", "html_list", "https://igad.int/careers/", "https://igad.int/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["commonwealth-jobs", "Commonwealth Jobs", "job", "government", "Worldwide", "html_list", "https://thecommonwealth.org/jobs", "https://thecommonwealth.org/", "/jobs/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["usajobs", "USAJOBS", "job", "government", "United States", "html_list", "https://www.usajobs.gov/", "https://www.usajobs.gov/", "/job/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["uk-civil-service-jobs", "UK Civil Service Jobs", "job", "government", "United Kingdom", "html_list", "https://www.civilservicejobs.service.gov.uk/csr/index.cgi", "https://www.civilservicejobs.service.gov.uk/", "/csr/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["msf-jobs", "MSF Jobs", "job", "ngo_un", "Worldwide", "html_list", "https://www.msf.org/jobs", "https://www.msf.org/", "/jobs/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["brac-careers", "BRAC Careers", "job", "ngo_un", "Worldwide / Africa", "html_list", "https://careers.brac.net/", "https://careers.brac.net/", "/*job*", "robots.txt returned 404 on 2026-12-13 (no robots file); listing page returned 200."],
-  ["snv-careers", "SNV Careers", "job", "ngo_un", "Worldwide / Africa", "html_list", "https://www.snv.org/careers", "https://www.snv.org/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["totalenergies-careers", "TotalEnergies Careers", "job", "private", "Worldwide / Africa", "html_list", "https://careers.totalenergies.com/en", "https://careers.totalenergies.com/", "/*job*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["mtn-vacancies", "MTN Group Vacancies", "job", "private", "Africa", "html_list", "https://group.mtn.com/vacancies/", "https://group.mtn.com/", "/vacancies/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["vodacom-careers", "Vodacom Careers", "job", "private", "Africa", "html_list", "https://www.vodacom.com/careers.php", "https://www.vodacom.com/", "/*career*", "robots.txt returned 404 on 2026-12-13 (no robots file); listing page returned 200."],
-  ["orange-careers", "Orange Careers", "job", "private", "Worldwide / Africa", "html_list", "https://www.orange.com/en/careers", "https://www.orange.com/", "/*career*/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["unilever-careers", "Unilever Careers", "job", "private", "Worldwide", "html_list", "https://careers.unilever.com/en", "https://careers.unilever.com/", "/*job*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["uba-careers", "UBA Careers", "job", "private", "Africa", "html_list", "https://www.ubagroup.com/careers/", "https://www.ubagroup.com/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["jumia-careers", "Jumia Careers", "job", "private", "Africa", "html_list", "https://group.jumia.com/careers", "https://group.jumia.com/", "/careers/*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
-  ["flutterwave-careers", "Flutterwave Careers", "job", "private", "Africa", "html_list", "https://flutterwave.com/us/careers", "https://flutterwave.com/", "/*careers*/*", "robots.txt returned 404 on 2026-12-13 (no robots file); listing page returned 200."],
-  ["unjobnet", "UNjobnet", "job", "aggregator", "Worldwide", "html_list", "https://www.unjobnet.org/", "https://www.unjobnet.org/", "/*job*", "robots.txt checked 2026-12-13: careers listing path not disallowed for general agents."],
+  ["grants-gov", "Grants.gov", "development_project_funding", "government", "United States", "html_list", "https://www.grants.gov/", "https://www.grants.gov/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed. App-rendered portal; discovery may find few links."],
+  ["eu-funding-tenders", "EU Funding and Tenders Portal", "development_project_funding", "government", "Europe / Worldwide", "html_list", "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals", "https://ec.europa.eu/info/funding-tenders/opportunities/portal/", "/info/funding-tenders/*", "robots.txt checked 2026-12-13: listing path not disallowed. App-rendered portal; discovery may find few links."],
+  ["ukri-funding", "UKRI Funding Opportunities", "development_project_funding", "government", "United Kingdom / Worldwide", "html_list", "https://www.ukri.org/opportunity/", "https://www.ukri.org/", "/opportunity/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
+  ["wellcome-funding", "Wellcome Research Funding Schemes", "development_project_funding", "ngo_un", "Worldwide", "html_list", "https://wellcome.org/grant-funding/schemes", "https://wellcome.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
+  ["idrc-funding", "IDRC Funding", "development_project_funding", "government", "Worldwide / Africa", "html_list", "https://idrc-crdi.ca/en/funding", "https://idrc-crdi.ca/en/", "/en/funding*", "robots.txt checked 2026-12-13: listing path not disallowed."],
+  ["gates-foundation-grants", "Gates Foundation Grant Opportunities", "development_project_funding", "ngo_un", "Worldwide / Africa", "html_list", "https://www.gatesfoundation.org/about/how-we-work/grant-opportunities", "https://www.gatesfoundation.org/", "/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
+  ["ford-foundation-grants", "Ford Foundation Grants", "development_project_funding", "ngo_un", "Worldwide", "html_list", "https://www.fordfoundation.org/work/our-grants/", "https://www.fordfoundation.org/", "/work/our-grants/*", "robots.txt checked 2026-12-13: listing path not disallowed."],
+  ["open-society-grants", "Open Society Foundations Grants", "development_project_funding", "ngo_un", "Worldwide", "html_list", "https://www.opensocietyfoundations.org/grants", "https://www.opensocietyfoundations.org/", "/grants*", "robots.txt checked 2026-12-13: listing path not disallowed."],
+  ["tony-elumelu", "Tony Elumelu Foundation", "development_project_funding", "private", "Africa", "rss", "https://www.tonyelumelufoundation.org/feed/", "https://www.tonyelumelufoundation.org/", "", "robots.txt checked 2026-12-13: only /wp-admin/ disallowed for general agents; feed allowed."],
 ];
 
 const POOL_SECTOR_TERMS = {
