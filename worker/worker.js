@@ -2041,12 +2041,43 @@ a {
 }
 
 .home-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   text-align: center;
+  padding: clamp(34px, 6vw, 68px) clamp(18px, 4vw, 48px);
+  margin: 0 0 28px;
+  border: 1px solid rgba(230, 162, 60, 0.26);
+  border-radius: 24px;
+  background-color: #142338;
+  color: #f8f4ec;
+  box-shadow: 0 12px 32px rgba(20, 35, 56, 0.12);
+}
+.home-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='124' viewBox='0 0 144 124'%3E%3Cg fill='none' stroke='%23e6a23c' stroke-opacity='.38' stroke-width='1'%3E%3Cpath d='M36 1 72 22v42L36 85 0 64V22z M108 1l36 21v42l-36 21-36-21V22z M72 64l36 21v42l-36 21-36-21V85z'/%3E%3C/g%3E%3Cg fill='%23e6a23c' fill-opacity='.7'%3E%3Ccircle cx='36' cy='22' r='1.6'/%3E%3Ccircle cx='108' cy='22' r='1.6'/%3E%3Ccircle cx='72' cy='85' r='1.6'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  opacity: 0.42;
+  animation: hb-network-drift 42s linear infinite;
+}
+.home-hero > * {
+  position: relative;
+  z-index: 1;
+}
+.home-hero h1 {
+  color: #fffaf1;
+  text-wrap: balance;
 }
 .home-hero .lede {
   max-width: 620px;
   margin-left: auto;
   margin-right: auto;
+  color: rgba(248, 244, 236, 0.84);
 }
 .home-hero .search-form {
   max-width: 640px;
@@ -2054,8 +2085,34 @@ a {
   margin-right: auto;
   text-align: left;
 }
+.home-hero .search-input {
+  background: #fff;
+  color: #142338;
+  border-color: rgba(255, 255, 255, 0.72);
+}
+.home-hero .button-primary {
+  background: #e6a23c;
+  border-color: #e6a23c;
+  color: #142338;
+}
+.home-hero .button-primary:hover {
+  background: #f0b65c;
+  border-color: #f0b65c;
+  color: #142338;
+}
 .home-hero .category-grid {
   justify-content: center;
+}
+.home-hero .category-tab {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fffaf1;
+}
+.home-hero .category-tab:hover,
+.home-hero .category-tab:focus-visible {
+  border-color: #e6a23c;
+  background: rgba(230, 162, 60, 0.16);
+  color: #fffaf1;
 }
 
 .nav-section-label {
@@ -3529,6 +3586,11 @@ button.settings-row:hover { background: var(--hover); }
    attributes); prefers-reduced-motion disables everything at the
    end of this block.
    ===================================================================== */
+
+@keyframes hb-network-drift {
+  from { background-position: 0 0; }
+  to { background-position: 144px 124px; }
+}
 
 @keyframes hb-fade-rise {
   from { opacity: 0; transform: translateY(8px); }
