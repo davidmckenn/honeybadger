@@ -321,7 +321,7 @@ GRANT ALL ON TABLE
 TO service_role;
 
 -- Function 1: atomic rate-limit increment.
-CREATE OR REPLACE FUNCTION public.hb2_increment_rate_limit(
+CREATE FUNCTION public.hb2_increment_rate_limit(
   p_scope text, p_key_hash text, p_window_start timestamptz
 ) RETURNS integer
 LANGUAGE plpgsql
@@ -340,7 +340,7 @@ END;
 $function$;
 
 -- Function 2: consume a valid sign-in token exactly once.
-CREATE OR REPLACE FUNCTION public.hb2_consume_login_token(p_token_hash text)
+CREATE FUNCTION public.hb2_consume_login_token(p_token_hash text)
 RETURNS uuid
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -370,7 +370,7 @@ END;
 $function$;
 
 -- Function 3: fail-closed, serialized send-slot claim.
-CREATE OR REPLACE FUNCTION public.hb2_claim_send_slot(
+CREATE FUNCTION public.hb2_claim_send_slot(
   p_application_id uuid, p_idempotency_key text
 ) RETURNS text
 LANGUAGE plpgsql
@@ -465,7 +465,8 @@ BEGIN
         JOIN public.hb2_applications a ON a.id = o.application_id
        WHERE a.applicant_id = v_person.id
          AND o.claimed_at >= v_utc_day
-         AND o.status IN ('sending','sent');
+         AND o.status IN ('sending','sent')
+         AND a.mode = 'full_automation';
       IF v_applicant_claims >= v_person.daily_send_limit THEN
         v_reason := 'daily_limit_reached';
       END IF;
@@ -498,7 +499,7 @@ END;
 $function$;
 
 -- Function 4: bounded cleanup; preserve audit, consent, application and document records.
-CREATE OR REPLACE FUNCTION public.hb2_cleanup_expired_artifacts()
+CREATE FUNCTION public.hb2_cleanup_expired_artifacts()
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY INVOKER
