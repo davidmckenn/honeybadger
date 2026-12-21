@@ -25,6 +25,7 @@ DECLARE
   v_mismatch_application uuid;
   v_expired_application uuid;
   v_auto_application uuid;
+  v_auto_second_application uuid;
   v_outbox_key text;
   v_token_applicant uuid;
   v_result text;
@@ -198,16 +199,40 @@ BEGIN
     RAISE EXCEPTION 'Expired opportunity gate did not block';
   END IF;
 
-  -- Full automation authorization gate: application mode is tested independently
-  -- of the applicant's default mode so the missing authorization case is representable.
+  -- Full automation authorization gate.
+  INSERT INTO public.hb2_applicants(email_normalized,full_name,ai_consent_at,ai_consent_version)
+  VALUES ('hb2-test-auto-unauthorized@example.invalid','Synthetic Automation Applicant',now(),'test-v1')
+  RETURNING id INTO v_applicant_auto;
+  INSERT INTO public.hb2_consents(applicant_id,consent_type,consent_version)
+  VALUES (v_applicant_auto,'ai_processing','test-v1');
   INSERT INTO public.hb2_applications(applicant_id,opportunity_id,mode,status,content_hash,approval_status)
-  VALUES (v_applicant_no_consent,v_opportunity,'full_automation','queued',v_hash,'pending')
+  VALUES (v_applicant_auto,v_opportunity,'full_automation','queued',v_hash,'pending')
   RETURNING id INTO v_auto_application;
   INSERT INTO public.hb2_outbox(application_id,idempotency_key,recipient_email,subject,body_text)
   VALUES (v_auto_application,'hb2-test-auto-key','synthetic@example.invalid','Synthetic','Not sent');
-  -- This applicant has no AI consent, so the earlier consent guard is expected first.
-  IF public.hb2_claim_send_slot(v_auto_application,'hb2-test-auto-key') <> 'consent_missing' THEN
-    RAISE EXCEPTION 'Full-automation test precondition did not fail closed on missing AI consent';
+  IF public.hb2_claim_send_slot(v_auto_application,'hb2-test-auto-key') <> 'full_automation_not_authorized' THEN
+    RAISE EXCEPTION 'Missing full-automation authorization did not block';
+  END IF;
+
+  -- Full-automation daily limit counts only full-automation claims.
+  UPDATE public.hb2_applicants
+     SET application_mode='full_automation',
+         full_automation_authorized_at=now(),
+         daily_send_limit=1
+   WHERE id=v_applicant_auto;
+  INSERT INTO public.hb2_consents(applicant_id,consent_type,consent_version)
+  VALUES (v_applicant_auto,'full_automation','test-v1');
+  -- The failed authorization attempt left the first outbox pending; it can now be claimed.
+  IF public.hb2_claim_send_slot(v_auto_application,'hb2-test-auto-key') <> 'claimed' THEN
+    RAISE EXCEPTION 'Authorized full-automation claim did not succeed';
+  END IF;
+  INSERT INTO public.hb2_applications(applicant_id,opportunity_id,mode,status,content_hash,approval_status)
+  VALUES (v_applicant_auto,v_opportunity,'full_automation','queued',v_hash,'pending')
+  RETURNING id INTO v_auto_second_application;
+  INSERT INTO public.hb2_outbox(application_id,idempotency_key,recipient_email,subject,body_text)
+  VALUES (v_auto_second_application,'hb2-test-auto-second-key','synthetic@example.invalid','Synthetic','Not sent');
+  IF public.hb2_claim_send_slot(v_auto_second_application,'hb2-test-auto-second-key') <> 'daily_limit_reached' THEN
+    RAISE EXCEPTION 'Full-automation daily limit did not block the second claim';
   END IF;
 END;
 $test$;
