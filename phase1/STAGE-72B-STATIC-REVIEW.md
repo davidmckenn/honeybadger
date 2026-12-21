@@ -35,6 +35,19 @@ This is a specification-level behavior gap. The draft intentionally does not sil
 
 The written specification explicitly counts claims only while outbox status is `sending` or `sent`. A claim that later becomes `failed` no longer contributes to the daily count, even though an attempt occurred. The current SQL follows that exact written rule; this is not a draft deviation and must not be silently changed during implementation. The specification's professional review calls for an explicit product decision before any positive global cap is enabled. The cap remains zero, and this accounting behavior must be resolved before any future sending authorization.
 
+## Additional forward-SQL inspection
+
+A second pass inspected the complete forward migration against HB2-PHASE1-SPEC-001:
+
+- All 16 specified tables are present, with the documents table created after applications so its composite ownership foreign key can resolve.
+- All four specified function signatures are present and use `SECURITY INVOKER` with the fixed `pg_catalog, public` search path.
+- The draft enables RLS on all 16 tables, creates no policies, revokes client/public table and function privileges, and grants access only to `service_role`.
+- The forward migration uses create-only DDL inside a transaction; it does not use `CREATE OR REPLACE`, seed records, create the Storage bucket, add triggers, or alter legacy objects.
+- The two identified behavioral blockers remain unchanged: stale-claim cleanup leaves the application in `sending`; and failed outbox attempts are excluded from the specification's daily claimed-row count. The latter is a specification-level decision, not an unapproved SQL deviation.
+- The SQL parser/linter check is still outstanding. No PostgreSQL parser executable or Python PostgreSQL parser package is available in the current review environment, and no SQL was submitted to a database as a substitute.
+
+This pass is a manual static inspection, not a successful syntax-validation or execution result.
+
 ## Remaining verification required
 
 - Run a PostgreSQL parser/linter or equivalent offline syntax validation on the exact SQL files. No DDL has been executed against any database.
