@@ -171,7 +171,7 @@ Key release findings:
 - Staging HB2 data is empty except for one `global_daily_send_cap=0` setting. No production applicant or application records were copied.
 - Full comparison recorded in `phase1/STAGE-72K-STAGING-BASELINE-RECONCILIATION.md`.
 
-**Updated release status:** staging database baseline is aligned and the current Stage 71 candidate passes its curated CI checks. The separate `honeybadger-staging` Worker remains an older version 48 with legacy Jotform/publishable-key bindings; it is not the Stage 71 candidate and must not be overwritten until dedicated staging service-role and required Worker bindings are configured. Production Worker remains unchanged at Stage 70, production traffic unchanged, and the global send cap remains zero. No production release yet.
+**Updated release status:** staging database baseline is aligned and the current Stage 71 candidate passes its curated CI checks (20/20 Stage 71 + 25/25 Stage 72 + syntax). The separate `honeybadger-staging` Worker has been hardened to version 50: a new staging-only HMAC secret was added and the obsolete Jotform secret binding removed. It is still old Worker code, not the Stage 71 candidate; `SUPABASE_SECRET_KEY` for the staging project remains the required blocker before deploying the candidate. Production Worker remains unchanged at Stage 70, production traffic unchanged, and the global send cap remains zero. No production release yet.
 
 
 
