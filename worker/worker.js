@@ -5527,7 +5527,11 @@ async function dailyLimitExceeded(env, scope, keyHash, limit) {
 // without a site key), so a half-configured Turnstile disables the check
 // and rate limits remain the protection (see BUILD-SPEC.md section 6).
 async function turnstileOk(env, request, form) {
-  // No Turnstile configuration means the optional challenge is disabled.\n  // A partially configured challenge must fail closed: a secret without a\n  // public site key (or vice versa) must never silently bypass verification.\n  if (!env.TURNSTILE_SECRET && !env.TURNSTILE_SITE_KEY) return true;\n  if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY) return false;
+  // No Turnstile configuration means the optional challenge is disabled.
+  // A partially configured challenge must fail closed: a secret without a
+  // public site key (or vice versa) must never silently bypass verification.
+  if (!env.TURNSTILE_SECRET && !env.TURNSTILE_SITE_KEY) return true;
+  if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY) return false;
   const token = form ? String(form.get("cf-turnstile-response") ?? "") : "";
   if (!token) return false;
   try {
