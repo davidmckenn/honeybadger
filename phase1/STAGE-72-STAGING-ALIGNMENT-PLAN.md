@@ -64,7 +64,7 @@ After separately approved staging setup, run catalog/grant checks, then syntheti
 
 ## Release gates
 
-- [ ] Staging read-only audit captured.
+- [x] Staging read-only audit captured in `phase1/STAGE-72A-STAGING-AUDIT-RESULTS.md` (2026-12-21; SELECT-only; no writes).
 - [ ] Exact forward migration reviewed and versioned.
 - [ ] Exact rollback reviewed and versioned; destructive data-loss warning acknowledged.
 - [ ] Exact behavior test reviewed; synthetic-only and rollback guaranteed.
