@@ -1,0 +1,80 @@
+# HONEYBADGER Stage 72 — Staging alignment plan
+
+Status: preparation branch only. No database, bucket, Worker, secret, or deployment changes are authorized or performed by this plan.
+
+Base: `build/stage-71-scholarship-discovery`
+Preparation branch: `build/stage-72-staging-alignment-plan`
+Target environment: staging Supabase project `wnpvtawsynfviaeoxdtk` and a dedicated staging Cloudflare Worker.
+Production Supabase project `htlvdvqjaikgwtdfznoj` and production Worker are out of scope.
+
+## Verified starting facts
+
+- Stage 71 code is a preview candidate and is not deployed.
+- The Stage 71 Worker code uses the HB2 table namespace and HB2 RPC names.
+- Staging currently has legacy `hb_*` objects and no HB2 tables/functions.
+- Production has the HB2 tables and functions; do not use it for staging tests.
+- Production `hb2_settings.global_daily_send_cap` is currently numeric zero.
+- The HB2 private document bucket exists in production; the matching staging bucket is not present.
+- The Storage bucket catalog exposes `name`, `public`, `file_size_limit`, and `allowed_mime_types` on both projects.
+- Stage 71 is scholarship-only. Do not reintroduce jobs, admissions, internships, fellowships, grants or training into the public discovery scope.
+- No Jotform intake. Native intake only.
+- No real applicant data. No emails, external applications, or organization contact. Global send cap stays zero.
+
+## Work sequence
+
+### 72A — Read-only staging compatibility audit
+Run `phase1/stage72-staging-readonly-audit.sql` only against staging. Capture the results for:
+1. PostgreSQL version and `gen_random_uuid()` availability.
+2. Existing `hb2_*` tables/functions and RLS state.
+3. Legacy `hb_*` inventory (read-only baseline).
+4. Storage bucket column compatibility and existing private bucket.
+5. Existing extensions and required roles.
+6. Existing grants on any HB2 objects.
+
+Expected result before migration: no HB2 tables/functions and no `hb2-private-documents` bucket. Stop if this expectation is false and inspect rather than overwriting.
+
+### 72B — Draft and review the exact additive migration
+Prepare an immutable, versioned forward migration, rollback, and synthetic-only behavior test from `HB2-PHASE1-SPEC-001`. It must create exactly 16 tables and four functions, with no extra HB2 objects, triggers, policies, extension changes, or legacy modifications.
+
+Required controls:
+- RLS on all 16 tables; no browser policies.
+- Revoke table/function privileges from PUBLIC, anon and authenticated; grant only to service_role.
+- Hash-only tokens, sessions, and IPs.
+- Composite document/application ownership FK.
+- Exact approval/content-hash checks and immutable outbox content snapshot.
+- Send-claim function fails closed when the global cap setting is missing or nonnumeric.
+- Cleanup limited to the specified expired artifacts and stale claims.
+- No seed or bucket creation inside the forward migration.
+
+The SQL must be statically checked against every column, constraint, index, FK, function return string, grant and retention rule before any execution approval is requested.
+
+### 72C — Separate staging seed and bucket operation
+Only after migration verification, prepare separate idempotent statements for:
+- `global_daily_send_cap = 0`;
+- the single approved admin allowlist row specified in the schema specification;
+- private bucket `hb2-private-documents`, public=false, 20 MiB limit, exact allowed MIME types.
+
+Do not run these statements without separate approval of their exact contents.
+
+### 72D — Staging Worker isolation
+Create/use a dedicated staging Worker. Its Supabase URL and service-role secret must reference staging only. Never copy the production service-role secret into staging or expose either secret to the browser. Verify Worker settings and secret names without revealing secret values. No changes to the existing production Worker.
+
+### 72E — Verification
+After separately approved staging setup, run catalog/grant checks, then synthetic behavior tests inside a transaction that ends in ROLLBACK. Verify legacy table definitions and row counts are unchanged. Run separate two-session concurrency tests for rate-limit increments and send-slot claims. Keep send cap at zero throughout.
+
+## Release gates
+
+- [ ] Staging read-only audit captured.
+- [ ] Exact forward migration reviewed and versioned.
+- [ ] Exact rollback reviewed and versioned; destructive data-loss warning acknowledged.
+- [ ] Exact behavior test reviewed; synthetic-only and rollback guaranteed.
+- [ ] Separate seed and bucket statements reviewed.
+- [ ] Dedicated staging Worker uses staging-only bindings/secrets.
+- [ ] Full Stage 2–71 regression suite passes; historical Stage 49 check count is not accepted as current proof.
+- [ ] No production modifications.
+- [ ] Global send cap remains zero.
+- [ ] Founder separately approves the exact migration version before execution.
+
+## Explicit non-actions
+
+This preparation does not authorize or perform SQL DDL/DML, seed insertion, Storage bucket creation, Worker edits, secret changes, deployments, traffic shifts, applicant intake, emails, or external applications.
