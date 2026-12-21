@@ -701,6 +701,23 @@ for (const name of [
   check(`css: @keyframes ${name}`, css.includes(`@keyframes ${name}`));
 }
 
+// Stage 73: Living Opportunity Network homepage hero.
+check("css: subtle honeycomb network drift keyframe",
+  css.includes("@keyframes hb-network-drift") &&
+  css.includes("background-position: 144px 124px;"));
+check("css: homepage hero has a lightweight honeycomb network texture",
+  css.includes(".home-hero::before {") &&
+  css.includes("data:image/svg+xml") &&
+  css.includes("animation: hb-network-drift 42s linear infinite;"));
+check("css: homepage hero preserves readable navy/cream and amber actions",
+  css.includes("background-color: #142338;") &&
+  css.includes("color: #fffaf1;") &&
+  css.includes("background: #e6a23c;"));
+check("css: hero pattern is decorative and cannot intercept controls",
+  css.includes("pointer-events: none;") &&
+  css.includes(".home-hero > * {") &&
+  css.includes("z-index: 1;"));
+
 // 1. Page fade-rise on main content, once, backwards fill.
 check("css: content fade-rise 200ms backwards",
   /\.content \{\s*animation: hb-fade-rise 200ms ease-out backwards;/.test(css));
