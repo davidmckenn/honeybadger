@@ -113,7 +113,7 @@ check("send cap is read from the global setting and nonnumeric values fail close
   assert.match(block, /global_daily_send_cap/);
   assert.match(block, /typeof row\.value === "number"/);
   assert.match(block, /Number\.isFinite/);
-  assert.ok(block.includes("? row.value : null"));
+  assert.match(block, /\?\s*row\.value\s*:\s*null/);
 });
 
 check("zero or missing send cap blocks the dispatch batch", async () => {
