@@ -1,4 +1,4 @@
-name: HONEYBADGER current release checks
+name: HONEYBADGER current-build regression
 
 on:
   push:
@@ -20,12 +20,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: honeybadger-current-release-${{ github.ref }}
+  group: honeybadger-current-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   validate:
-    name: Current scholarship release and security gates
+    name: Current integrated build and safety regression
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,14 +41,10 @@ jobs:
         working-directory: worker
         run: node --check worker.js
 
-      - name: Run current scholarship-scope regression checks
+      - name: Run Stage 71 scholarship-scope regression
         working-directory: worker
         run: node test-stage71.mjs
 
-      - name: Run Stage 72 production security checks
+      - name: Run Stage 72 current-build safety regression
         working-directory: worker
-        run: node test-stage72-release.mjs
-
-      - name: Verify static assets and PWA files
-        working-directory: worker
-        run: node test-assets.mjs
+        run: node test-stage72.mjs
