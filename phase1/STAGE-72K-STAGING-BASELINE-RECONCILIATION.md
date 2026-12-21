@@ -47,9 +47,14 @@ All 25 table definitions, including ordered column definitions, nullability, def
 
 ## Runtime deployment blocker discovered
 
-A separate Cloudflare Worker named `honeybadger-staging` already exists, but it is still an older deployment (version 48, created 2026-11-19). Its bindings include `JOTFORM_WEBHOOK_SECRET` and `SUPABASE_PUBLISHABLE_KEY`, and it does not expose the current Stage 71 candidate's required `SUPABASE_SECRET_KEY` and other current server bindings. Its retrieved module is not the current HB2 Worker candidate.
+A separate Cloudflare Worker named `honeybadger-staging` already existed as an older deployment. During follow-up hardening:
+- Added a newly generated, staging-only `HB_RATE_LIMIT_HMAC_KEY` secret binding; its value was not returned or exposed.
+- Removed the legacy `JOTFORM_WEBHOOK_SECRET` binding. The legacy Jotform webhook path is now unconfigured and fails closed.
+- The Worker is now version 50, with 100% staging traffic on that version. Its deployed module is still the older Worker code, not the Stage 71 HB2 candidate.
+- `SUPABASE_URL` points to the staging project. `SUPABASE_SECRET_KEY` is still missing; the current candidate cannot connect to staging without a staging-only server-side Supabase key.
+- `HB_TOKEN_ENCRYPTION_KEY` and `BREVO_SENDER_EMAIL` exist. Brevo/OpenRouter credentials are not configured in this staging Worker; real email sending remains disabled.
 
-Do not overwrite that staging Worker with the current candidate until the correct staging service-role key and required non-production provider/security bindings are configured. Do not copy production secrets into staging. Native intake remains the intended path; Jotform must not be reintroduced.
+Do not overwrite the staging Worker with the current candidate until the staging Supabase server-side key is configured. Do not copy production secrets into staging. Native intake remains the only intended intake path.
 
 ## Next gates
 
