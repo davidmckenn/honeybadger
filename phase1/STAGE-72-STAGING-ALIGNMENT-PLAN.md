@@ -143,3 +143,32 @@ Key release findings:
 - No database, bucket, Worker, secret, or deployment changes were performed.
 
 **Current blocker:** exact applied SQL bodies for production's eight migration versions and staging's 18 migration versions are not present in the repository. Do not treat the eight HB2 review files as their substitutes. The next safe action is to recover those original migration bodies or a trusted schema-only export, then reconcile them with the Worker contract before creating a staging-only forward migration.
+
+
+### 72H — Production schema catalog snapshot
+
+- Captured the complete read-only production HB2 catalog: 25 tables, 286 columns, 181 constraints, 74 indexes, five functions, exact ACLs, RLS flags, and dependency metadata.
+- Saved as `phase1/STAGE-72H-PRODUCTION-SCHEMA-CATALOG-SNAPSHOT.json.md`.
+- The snapshot is a non-executable audit artifact, not an original migration.
+
+### 72I — Production Storage security snapshot
+
+- Captured the two production HB2 bucket configurations and Storage object RLS/policy metadata.
+- Saved as `phase1/STAGE-72I-PRODUCTION-STORAGE-SECURITY-SNAPSHOT.md`.
+
+### 72J — Worker/database contract and current-build regression
+
+- Deployed production Worker is still Stage 70; Stage 71 scholarship-only candidate is not deployed.
+- Literal Worker database call-site inventory matches all 25 production HB2 tables and five functions.
+- Current candidate CI now runs syntax, 20 Stage 71 scholarship-scope tests, and 25 Stage 72 current-build safety tests. Latest push and PR Actions runs passed on head `193a99a29358a0995140a66396a179d75022ea44`.
+- Historical `test-stage*.mjs` files are milestone snapshots, not a cumulative current-build suite. Several assert old build-stage values and pre-Stage-71 job-category behavior, so the curated current-build suite is the release gate.
+
+### 72K — Staging baseline reconciliation
+
+- Staging migration history now includes `20261221063926` (`20261221_stage72j_hb2_staging_schema_baseline`) and `20261221064034` (`20261221_stage72j_hb2_staging_storage_buckets`).
+- Staging now matches production: 25 tables, 286 columns, 181 constraints, 74 indexes, five functions, 25/25 RLS, zero FORCE RLS, zero HB2 policies/triggers/sequences, and matching function/table ACLs.
+- Both HB2 Storage buckets match production configuration. Existing legacy `hb_staging_docs_*` Storage policies remain unchanged.
+- Staging HB2 data is empty except for one `global_daily_send_cap=0` setting. No production applicant or application records were copied.
+- Full comparison recorded in `phase1/STAGE-72K-STAGING-BASELINE-RECONCILIATION.md`.
+
+**Updated release status:** staging database baseline is aligned and the current Stage 71 candidate passes its curated CI checks. The separate `honeybadger-staging` Worker remains an older version 48 with legacy Jotform/publishable-key bindings; it is not the Stage 71 candidate and must not be overwritten until dedicated staging service-role and required Worker bindings are configured. Production Worker remains unchanged at Stage 70, production traffic unchanged, and the global send cap remains zero. No production release yet.
