@@ -392,7 +392,7 @@ const oppWithdrawn = opportunity({
 const trainingRows = Array.from({ length: 23 }, (_, i) =>
   opportunity({
     title: `Bulk Scholarship ${String(i + 1).padStart(2, "0")}`,
-    category: "scholarship",
+    category: "training",
     deadline_at: daysFromNow(10 + i),
   }),
 );
@@ -466,7 +466,13 @@ async function main() {
   );
   check("browse scholarships: internal hash never rendered", !r.text.includes(SECRET_HASH));
 
-  // 2. Pagination on a 23-row category.
+  // Isolate the 23-row pagination fixture from the browse-order fixtures.
+  const browseRows = [oppNurse, oppDriver, oppClerk, oppDraft, oppExpired, oppScholarship, oppWithdrawn];
+  const browseCategories = browseRows.map((row) => row.category);
+  for (const row of browseRows) row.category = "training";
+  for (const row of trainingRows) row.category = "scholarship";
+
+  // 2. Pagination on a 23-row scholarship category.
   r = await call(env, "/opportunities/scholarships", { headers: IP(1) });
   const rowCount1 = (r.text.match(/result-row/g) ?? []).length;
   check("pagination: page 1 has 20 rows + Next", rowCount1 === 20 && r.text.includes("Next"));
@@ -480,6 +486,8 @@ async function main() {
   r = await call(env, "/opportunities/scholarships?page=999", { headers: IP(1) });
   check("pagination: far page is a 200 empty state",
     r.response.status === 200 && r.text.includes("No scholarships opportunities to show yet."));
+  browseRows.forEach((row, index) => { row.category = browseCategories[index]; });
+  for (const row of trainingRows) row.category = "training";
   r = await call(env, "/opportunities/unknown", { headers: IP(1) });
   check("browse: unknown category 404", r.response.status === 404);
 
@@ -500,7 +508,7 @@ async function main() {
   check("search: category filter hit", r.text.includes("Masters Scholarship"));
   r = await call(env, "/search?q=masters&category=jobs", { headers: IP(1) });
   check("search: legacy jobs category is not exposed",
-    r.text.includes("Masters Scholarship") && !r.text.includes("Jobs"));
+    r.text.includes("Masters Scholarship") && !r.text.includes(">Driver<"));
   r = await call(env, "/search?q=nurse&country=SL", { headers: IP(1) });
   check("search: country filter hit", r.text.includes("Nurse Officer"));
   r = await call(env, "/search?q=nurse&country=GH", { headers: IP(1) });
