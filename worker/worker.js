@@ -2056,7 +2056,7 @@ a {
 .home-hero::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -24px;
   z-index: 0;
   pointer-events: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='124' viewBox='0 0 144 124'%3E%3Cg fill='none' stroke='%23e6a23c' stroke-opacity='.38' stroke-width='1'%3E%3Cpath d='M36 1 72 22v42L36 85 0 64V22z M108 1l36 21v42l-36 21-36-21V22z M72 64l36 21v42l-36 21-36-21V85z'/%3E%3C/g%3E%3Cg fill='%23e6a23c' fill-opacity='.7'%3E%3Ccircle cx='36' cy='22' r='1.6'/%3E%3Ccircle cx='108' cy='22' r='1.6'/%3E%3Ccircle cx='72' cy='85' r='1.6'/%3E%3C/g%3E%3C/svg%3E");
@@ -3588,8 +3588,8 @@ button.settings-row:hover { background: var(--hover); }
    ===================================================================== */
 
 @keyframes hb-network-drift {
-  from { background-position: 0 0; }
-  to { background-position: 144px 124px; }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(18px, 12px, 0); }
 }
 
 @keyframes hb-fade-rise {
