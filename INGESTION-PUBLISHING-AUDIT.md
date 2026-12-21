@@ -174,3 +174,25 @@ Static verification after the commit:
 **Important compatibility boundary:** the catalogue edit changes only the development branch's built-in source definitions. It does not update, delete, activate, or deactivate any existing Supabase source rows. Existing source records and historical opportunities remain untouched.
 
 **Remaining work:** inspect any remaining UI/admin text and source-specific discovery behaviour; implement category-specific regression tests; obtain an executable local checkout and run the Worker test suite. No runtime tests, deployment, database migration, source activation, or production mutation has occurred.
+
+
+## 10. Admin source UI and remaining catalogue cleanup
+
+Follow-up development commits:
+
+- `1a87dd31c3e63dda3913737be143de91c5f90443` — corrected the admin source-pool introduction so it describes only the three supported categories and explains that mixed feeds require individual classification.
+- `7dc30ff5058d7c63f3d1f8478ae1b7b2c1303499` — removed out-of-scope job, admissions, training, and generic CARE homepage entries from the Sierra Leone source pack; updated the PWA manifest description; limited browser-search category terms to scholarships, fellowships, and development-project funding; removed the single-option language selector from the drawer and header while retaining theme controls; corrected stale interface comments.
+
+The Sierra Leone pack now retains scholarship sources only. Generic organisation homepages were not relabelled as project-funding sources without evidence that they publish relevant funding calls. The old generic CARE homepage entry was removed rather than misclassified.
+
+Static verification on the latest fetched Worker blob `666857e16ff0ff2d7e869fad4cad9d4b34400320` confirmed:
+- English is the only registered interface language and no language picker is rendered.
+- The interface category dictionary contains only the three approved category keys.
+- The built-in source catalogue and Sierra Leone pack no longer assign job, internship, training, admissions, or legacy grant categories.
+- Browser search category prompts contain only the three approved opportunity types.
+- The PWA manifest and source-pool introduction describe the agreed product scope.
+- The admin source-pool entries still add as inactive and with auto-publishing disabled.
+
+Some legacy ATS/job adapter implementation and generic text-matching terms remain in the Worker source for compatibility or to recognize and reject unrelated content. The ATS adapter is not exposed in the supported discovery adapter list or route order. These dormant helpers are not a source of permission to ingest employment opportunities.
+
+**Still not done:** production Supabase source rows have not been changed; legacy opportunity history remains untouched; no runtime tests have been run. The next engineering stage is category regression coverage and local execution of the existing Worker test suite.
