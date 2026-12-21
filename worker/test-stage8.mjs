@@ -601,15 +601,10 @@ function seedOpportunity(overrides = {}) {
 }
 
 const SUMMARY =
-  "This opportunity supports community programmes and works closely with " +
-  "local partners to deliver practical help where it is needed most. " +
-  "The successful candidate will plan activities, keep clear records, " +
-  "report progress honestly and treat every applicant with respect. " +
-  "Experience in a similar setting helps, although careful training is " +
-  "provided for people who show commitment, reliability and good " +
-  "communication skills. The organisation values teamwork, safeguarding " +
-  "and steady follow through, and it welcomes applications from people " +
-  "across the region who want to build a long term career in service.";
+  "This scholarship provides tuition funding and a stipend for eligible " +
+  "students pursuing further study. Applicants should meet the stated " +
+  "academic criteria, provide references and submit an application before " +
+  "the scholarship deadline. The award supports access to education.";
 
 function extraction(overrides = {}) {
   return {
