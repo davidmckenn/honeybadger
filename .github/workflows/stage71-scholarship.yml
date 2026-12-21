@@ -1,0 +1,54 @@
+name: HONEYBADGER current-build regression
+
+on:
+  push:
+    branches:
+      - build/stage-71-scholarship-discovery
+    paths:
+      - "worker/**"
+      - "README.md"
+      - ".github/workflows/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "worker/**"
+      - "README.md"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: honeybadger-current-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Current integrated build and safety regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Check Worker syntax
+        working-directory: worker
+        run: node --check worker.js
+
+      - name: Run Stage 71 scholarship-scope regression
+        working-directory: worker
+        run: node test-stage71.mjs
+
+      - name: Run Stage 72 current-build safety regression
+        working-directory: worker
+        run: node test-stage72.mjs
+
+      - name: Verify static assets and PWA files
+        working-directory: worker
+        run: node test-assets.mjs
