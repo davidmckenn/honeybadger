@@ -328,7 +328,7 @@ function opportunity(overrides) {
     source_id: SOURCE_ID,
     title: "Untitled",
     organization: "Example Org",
-    category: "job",
+    category: "scholarship",
     country_code: "SL",
     location_text: null,
     is_remote: false,
@@ -363,13 +363,13 @@ const oppClerk = opportunity({
   deadline_at: null,
 });
 const oppDraft = opportunity({
-  title: "Draft Job",
+  title: "Draft Scholarship",
   status: "draft",
   published_at: null,
   deadline_at: daysFromNow(3),
 });
 const oppExpired = opportunity({
-  title: "Expired Job",
+  title: "Expired Scholarship",
   deadline_at: daysFromNow(-1),
 });
 const oppScholarship = opportunity({
@@ -391,8 +391,8 @@ const oppWithdrawn = opportunity({
 });
 const trainingRows = Array.from({ length: 23 }, (_, i) =>
   opportunity({
-    title: `Bulk Training ${String(i + 1).padStart(2, "0")}`,
-    category: "training",
+    title: `Bulk Scholarship ${String(i + 1).padStart(2, "0")}`,
+    category: "scholarship",
     deadline_at: daysFromNow(10 + i),
   }),
 );
@@ -445,41 +445,41 @@ async function main() {
   const AUTH = { Cookie: `hb_session=${RAW_SESSION}` };
 
   // 1. Category browse: published + unexpired only, deadline order.
-  let r = await call(env, "/opportunities/jobs", { headers: IP(1) });
-  check("browse jobs: 200", r.response.status === 200);
+  let r = await call(env, "/opportunities/scholarships", { headers: IP(1) });
+  check("browse scholarships: 200", r.response.status === 200);
   check(
-    "browse jobs: order driver, nurse, clerk (null deadline last)",
+    "browse scholarships: order driver, nurse, clerk (null deadline last)",
     r.text.indexOf("Driver") < r.text.indexOf("Nurse Officer") &&
       r.text.indexOf("Nurse Officer") < r.text.indexOf("Clerk"),
   );
   check(
-    "browse jobs: draft, expired, withdrawn excluded",
-    !r.text.includes("Draft Job") &&
-      !r.text.includes("Expired Job") &&
+    "browse scholarships: draft, expired, withdrawn excluded",
+    !r.text.includes("Draft Scholarship") &&
+      !r.text.includes("Expired Scholarship") &&
       !r.text.includes("Withdrawn Grant"),
   );
   check(
-    "browse jobs: countdown wording",
+    "browse scholarships: countdown wording",
     r.text.includes("Closes in 2 days") &&
       r.text.includes("Closes in 6 days") &&
       r.text.includes("Deadline not stated"),
   );
-  check("browse jobs: internal hash never rendered", !r.text.includes(SECRET_HASH));
+  check("browse scholarships: internal hash never rendered", !r.text.includes(SECRET_HASH));
 
   // 2. Pagination on a 23-row category.
-  r = await call(env, "/opportunities/training", { headers: IP(1) });
+  r = await call(env, "/opportunities/scholarships", { headers: IP(1) });
   const rowCount1 = (r.text.match(/result-row/g) ?? []).length;
   check("pagination: page 1 has 20 rows + Next", rowCount1 === 20 && r.text.includes("Next"));
-  r = await call(env, "/opportunities/training?page=2", { headers: IP(1) });
+  r = await call(env, "/opportunities/scholarships?page=2", { headers: IP(1) });
   const rowCount2 = (r.text.match(/result-row/g) ?? []).length;
   check("pagination: page 2 has 3 rows + Previous, no Next",
     rowCount2 === 3 && r.text.includes("Previous") && !r.text.includes(">Next<"));
-  r = await call(env, "/opportunities/training?page=abc", { headers: IP(1) });
+  r = await call(env, "/opportunities/scholarships?page=abc", { headers: IP(1) });
   check("pagination: invalid page falls back to page 1",
     (r.text.match(/result-row/g) ?? []).length === 20);
-  r = await call(env, "/opportunities/training?page=999", { headers: IP(1) });
+  r = await call(env, "/opportunities/scholarships?page=999", { headers: IP(1) });
   check("pagination: far page is a 200 empty state",
-    r.response.status === 200 && r.text.includes("No training opportunities"));
+    r.response.status === 200 && r.text.includes("No scholarships opportunities to show yet."));
   r = await call(env, "/opportunities/unknown", { headers: IP(1) });
   check("browse: unknown category 404", r.response.status === 404);
 
@@ -495,11 +495,12 @@ async function main() {
   check("search: all terms must match (miss)",
     r.text.includes("No published opportunities match"));
   r = await call(env, "/search?q=draft", { headers: IP(1) });
-  check("search: draft excluded", !r.text.includes("Draft Job"));
+  check("search: draft excluded", !r.text.includes("Draft Scholarship"));
   r = await call(env, "/search?q=masters&category=scholarships", { headers: IP(1) });
   check("search: category filter hit", r.text.includes("Masters Scholarship"));
   r = await call(env, "/search?q=masters&category=jobs", { headers: IP(1) });
-  check("search: category filter miss", !r.text.includes("Masters Scholarship"));
+  check("search: legacy jobs category is not exposed",
+    r.text.includes("Masters Scholarship") && !r.text.includes("Jobs"));
   r = await call(env, "/search?q=nurse&country=SL", { headers: IP(1) });
   check("search: country filter hit", r.text.includes("Nurse Officer"));
   r = await call(env, "/search?q=nurse&country=GH", { headers: IP(1) });
@@ -511,7 +512,7 @@ async function main() {
   check("search: empty query shows guidance", r.text.includes("Type a keyword"));
   r = await call(env, "/search?q=%25", { headers: IP(1) });
   check("search: wildcard-only query matches nothing",
-    !r.text.includes("Nurse Officer") && !r.text.includes("Bulk Training"));
+    !r.text.includes("Nurse Officer") && !r.text.includes("Bulk Scholarship"));
   r = await call(env, "/search?q=%3Cscript%3Ealert(1)%3C/script%3E", { headers: IP(1) });
   check("search: query echoed escaped",
     !r.text.includes("<script>alert(1)</script>") &&
@@ -522,13 +523,13 @@ async function main() {
   check("home: latest section lists published",
     r.text.includes("Latest opportunities") && r.text.includes("Masters Scholarship"));
   check("home: draft and expired excluded",
-    !r.text.includes("Draft Job") && !r.text.includes("Expired Job"));
+    !r.text.includes("Draft Scholarship") && !r.text.includes("Expired Scholarship"));
   failDatabase = true;
   r = await call(env, "/", { headers: IP(1) });
   check("home: DB failure degrades to empty state",
     r.response.status === 200 &&
       r.text.includes("Opportunities will appear here as they are published."));
-  r = await call(env, "/opportunities/jobs", { headers: IP(1) });
+  r = await call(env, "/opportunities/scholarships", { headers: IP(1) });
   check("browse: DB failure is a generic 500 page",
     r.response.status === 500 && r.text.includes("Something went wrong"));
   failDatabase = false;
@@ -637,8 +638,8 @@ async function main() {
   check("saved list: most recent first",
     r.text.indexOf("Masters Scholarship") < r.text.indexOf("Nurse Officer"));
   check("saved list: unpublished hidden, expired marked closed",
-    !r.text.includes("Draft Job") &&
-      r.text.includes("Expired Job") &&
+    !r.text.includes("Draft Scholarship") &&
+      r.text.includes("Expired Scholarship") &&
       r.text.includes("Closed"));
   check("saved list: unsave forms present", r.text.includes("Saved — remove"));
 
