@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - build/stage-72-staging-alignment-plan
+      - build/living-opportunity-network-ui
     paths:
       - "worker/**"
       - ".github/workflows/honeybadger-full-regression.yml"
   pull_request:
     branches:
       - build/stage-71-scholarship-discovery
+      - build/stage-72-staging-alignment-plan
     paths:
       - "worker/**"
       - ".github/workflows/honeybadger-full-regression.yml"
