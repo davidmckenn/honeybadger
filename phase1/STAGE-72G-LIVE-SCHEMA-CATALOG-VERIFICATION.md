@@ -148,3 +148,16 @@ The 18 staging migration names, in recorded order:
 **NO-GO for staging migration execution until the missing migration bodies and full schema contract are recovered and reconciled.**
 
 This audit is read-only. No database, bucket, Worker, secret, or deployment changes were performed.
+
+
+## HB2 privilege catalog
+
+A separate read-only ACL inspection found:
+
+- All 25 HB2 tables grant the full table privilege set to `service_role` and the database owner role `postgres`.
+- No HB2 table ACL entries were found for `PUBLIC`, `anon`, or `authenticated`.
+- All five HB2 functions grant EXECUTE to `service_role` and `postgres` only; no EXECUTE ACL entries were found for `PUBLIC`, `anon`, or `authenticated`.
+- No Storage policies were returned from the inspected `storage` policy catalog.
+- The 25 tables have RLS enabled but not FORCE RLS. The Worker/service-role boundary and privileged-role behavior therefore remain important parts of the security model.
+
+These are catalog ACL observations, not a substitute for testing effective privileges under each role. A staging reconstruction must reproduce and test the intended server-only access model; do not create browser policies as part of this task.
