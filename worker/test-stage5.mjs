@@ -1319,16 +1319,19 @@ check(
   r.response.status === 400 && r.text.includes("verification check failed"),
 );
 
-// Legacy bindings carry TURNSTILE_SECRET without a site key: no widget can
-// render, so enforcement must not lock out every form.
+// A partial Turnstile configuration must fail closed. A secret without
+// the public site key cannot render a challenge and must not silently bypass it.
 const halfConfiguredEnv = { ...BASE_ENV, TURNSTILE_SECRET: "TEST_TURNSTILE_SECRET" };
+const emailsBeforeHalfConfig = sentEmails.length;
 r = await call(halfConfiguredEnv, "/admin/forgot-password", {
   headers: IP(32),
   form: { email: ADMIN_EMAIL },
 });
 check(
-  "admin sign-in: secret without site key does not lock out the form",
-  r.response.status === 200 && r.text.includes("Check your email"),
+  "admin sign-in: secret without site key fails closed and sends no email",
+  r.response.status === 400 &&
+    r.text.includes("verification check failed") &&
+    sentEmails.length === emailsBeforeHalfConfig,
 );
 
 // --- Logout ----------------------------------------------------------------------
