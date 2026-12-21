@@ -1090,11 +1090,8 @@ function assetResponse(body, contentType) {
 
 
 // ---------------------------------------------------------------------------
-// Stage 37/38: core UI languages (19). English first, Krio second, then major
-// world languages. Dictionary values are aligned to I18N_KEYS order.
-// Server renders core strings from the hb-lang cookie on home/search/
-// category; app.js carries the same dictionary and translates every
-// data-i18n element on all pages. Missing keys fall back to English.
+// HONEYBADGER 2.0 interface language: English only. The compact dictionary
+// is shared by server-rendered pages and app.js; missing keys fall back to English.
 const I18N_KEYS = ["newSearch","opportunities","scholarships","fellowships","development-projects-funding","saved","notifications","myApplications","documents","settings","account","signIn","createAccount","getStarted","theme","language","system","light","dark","headline","lede","searchPlaceholder","search","closingSoon","latest","home","back","closeNavigation","openNavigation","switchToDark","switchToLight"];
 const LANGUAGES = [{"code":"en","name":"English","short":"EN","dir":"ltr"}];
 const I18N = {"en": ["New search","OPPORTUNITIES","Scholarships","Fellowships","Development Projects & Funding","Saved","Notifications","My applications","Documents","Settings","Account","Sign in","Create account","Get Started","Theme","Language","System","Light","Dark","Find global opportunities","Discover verified scholarships, fellowships, and development projects & funding from trusted sources worldwide.","Search opportunities","Search","Closing soon","Latest opportunities","Home","Back","Close navigation","Open navigation","Switch to dark mode","Switch to light mode"]};
@@ -1654,8 +1651,7 @@ const WEB_APP_MANIFEST = {
   name: "HONEYBADGER",
   short_name: "HONEYBADGER",
   description:
-    "Verified opportunities — jobs, scholarships, fellowships, grants, " +
-    "internships, training and admissions — with application help.",
+    "Global scholarships, fellowships, and development projects & funding, with application support.",
   id: "/",
   start_url: "/",
   scope: "/",
@@ -3885,30 +3881,12 @@ function drawerHeader(homeHref, brandLabel) {
   </div>`;
 }
 
-// Stage 37/38 drawer bottom controls (DeerFlow menu-bottom format,
-// no GitHub link): compact language pill (translate icon + code +
-// chevron) left opening a dropdown above it (name left, code
-// right, checkmark on selected; English first, Krio second, 19
-// languages), smaller light/dark mode icon right, then full-width
-// coral Get Started. Signed out -> /register; signed in -> home
-// search; admin -> /admin (documented in BUILD-SPEC Stage 37/38).
-function drawerControls(lang, getStartedHref, dropdownId = "language-dropdown") {
-  const current = LANGUAGE_BY_CODE.get(validLanguage(lang));
-  const options = LANGUAGES.map((l) => {
-    const selected = l.code === current.code;
-    return `<button class="language-option${selected ? " selected" : ""}" type="button" role="option" aria-selected="${selected ? "true" : "false"}" data-language="${escapeHtml(l.code)}"><span class="language-option-name">${escapeHtml(l.name)}</span><span class="language-option-code">${escapeHtml(l.short)}</span><span class="language-check" aria-hidden="true"${selected ? "" : " hidden"}>${iconSvg("check")}</span></button>`;
-  }).join("");
+// HONEYBADGER 2.0 drawer controls: theme toggle and Get Started. The
+// interface is English-only; no language picker is shown.
+function drawerControls(lang, getStartedHref) {
   return `
     <div class="drawer-controls">
       <div class="drawer-controls-row">
-        <div class="language-menu">
-          <button class="language-pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="${escapeHtml(dropdownId)}" data-i18n-aria="language" aria-label="Language">
-            ${iconSvg("translate")}
-            <span data-language-code>${escapeHtml(current.short)}</span>
-            <span class="language-chevron" aria-hidden="true">${iconSvg("chevron")}</span>
-          </button>
-          <div class="language-dropdown" id="${escapeHtml(dropdownId)}" role="listbox" aria-label="Language" hidden>${options}</div>
-        </div>
         <button class="mode-icon-button" type="button" aria-pressed="false" data-i18n-aria="switchToDark" aria-label="Switch to dark mode">
           <span class="mode-moon">${iconSvg("moon")}</span>
           <span class="mode-sun">${iconSvg("sun")}</span>
@@ -3917,32 +3895,15 @@ function drawerControls(lang, getStartedHref, dropdownId = "language-dropdown") 
       <a class="button-primary get-started-button" href="${escapeHtml(getStartedHref)}"><span data-i18n="getStarted">${escapeHtml(t(lang, "getStarted"))}</span>${iconSvg("arrowRight")}</a>
     </div>`;
 }
-
-// Stage 40/41: language + theme icons in the header at every
-// screen size (brand left, icons + hamburger right). Reuses
-// markup minus Get Started; unique dropdown id per instance.
+// HONEYBADGER 2.0 header controls: theme toggle only.
 function topbarControls(lang) {
-  const current = LANGUAGE_BY_CODE.get(validLanguage(lang));
-  const options = LANGUAGES.map((l) => {
-    const selected = l.code === current.code;
-    return `<button class="language-option${selected ? " selected" : ""}" type="button" role="option" aria-selected="${selected ? "true" : "false"}" data-language="${escapeHtml(l.code)}"><span class="language-option-name">${escapeHtml(l.name)}</span><span class="language-option-code">${escapeHtml(l.short)}</span><span class="language-check" aria-hidden="true"${selected ? "" : " hidden"}>${iconSvg("check")}</span></button>`;
-  }).join("");
   return `<div class="topbar-controls">
-      <div class="language-menu">
-        <button class="language-pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="language-dropdown-topbar" data-i18n-aria="language" aria-label="Language">
-          ${iconSvg("translate")}
-          <span data-language-code>${escapeHtml(current.short)}</span>
-          <span class="language-chevron" aria-hidden="true">${iconSvg("chevron")}</span>
-        </button>
-        <div class="language-dropdown" id="language-dropdown-topbar" role="listbox" aria-label="Language" hidden>${options}</div>
-      </div>
       <button class="mode-icon-button" type="button" aria-pressed="false" data-i18n-aria="switchToDark" aria-label="Switch to dark mode">
         <span class="mode-moon">${iconSvg("moon")}</span>
         <span class="mode-sun">${iconSvg("sun")}</span>
       </button>
     </div>`;
 }
-
 function themeSelector(id) {
   return `
     <label class="theme-label" for="${escapeHtml(id)}" data-i18n="theme">Theme</label>
@@ -13179,44 +13140,14 @@ const SOURCE_POOL_EXPANSION = SOURCE_POOL_EXPANSION_ROWS.map(
 // auto-activated/trusted by Start HONEYBADGER.
 const SL_PACK_ROWS = [
  // id,name,cat,sector,adapter,url,homepage,verified
- ["reliefweb-sierra-leone","ReliefWeb Jobs — Sierra Leone","job","ngo_un","rss","https://reliefweb.int/jobs/rss.xml?search=country%3A%22Sierra%20Leone%22","https://reliefweb.int/jobs",true],
- ["epa-sierra-leone","EPA Sierra Leone","job","government","html_list","https://epa.gov.sl/","https://epa.gov.sl/",true],
- ["hrmo-sierra-leone","HRMO Sierra Leone","job","government","html_list","https://hrmo.gov.sl/","https://hrmo.gov.sl/",true],
- ["njala-university-sl","Njala University (SL pack)","admission","university","html_list","https://njala.edu.sl/","https://njala.edu.sl/",true],
- ["ebk-university","Ernest Bai Koroma University","admission","university","html_list","https://ebkustsl.edu.sl/","https://ebkustsl.edu.sl/",true],
- ["fg-gold-careers","FG Gold Careers","job","private","html_list","https://fggoldmining.com/careers/","https://fggoldmining.com/careers/",true],
- ["sierra-rutile","Sierra Rutile","job","private","html_list","https://www.sierra-rutile.com/","https://www.sierra-rutile.com/",true],
- ["orange-sierra-leone","Orange Sierra Leone","job","private","html_list","https://www.orange.sl/","https://www.orange.sl/",true],
- ["africell-sierra-leone","Africell Sierra Leone","job","private","html_list","https://www.africell.sl/","https://www.africell.sl/",true],
- ["undp-sierra-leone","UNDP Sierra Leone","job","ngo_un","html_list","https://sl.undp.org/","https://sl.undp.org/",true],
- ["unicef-sierra-leone","UNICEF Sierra Leone","job","ngo_un","html_list","https://www.unicef.org/sierraleone","https://www.unicef.org/sierraleone",true],
- ["wfp-sierra-leone","WFP Sierra Leone","job","ngo_un","html_list","https://www.wfp.org/countries/sierra-leone","https://www.wfp.org/countries/sierra-leone",true],
- ["care-grants","CARE","grant","ngo_un","html_list","https://www.care.org/","https://www.care.org/",true],
  ["commonwealth-scholarships","Commonwealth Scholarships","scholarship","government","html_list","https://cscuk.fcdo.gov.uk/","https://cscuk.fcdo.gov.uk/",true],
  ["mastercard-foundation","Mastercard Foundation","scholarship","ngo_un","html_list","https://mastercardfdn.org/","https://mastercardfdn.org/",true],
  ["erasmus-plus","Erasmus+","scholarship","government","html_list","https://erasmus-plus.ec.europa.eu/","https://erasmus-plus.ec.europa.eu/",true],
  ["daad-scholarships","DAAD Scholarships","scholarship","government","html_list","https://www.daad.de/","https://www.daad.de/",true],
  ["fulbright","Fulbright","scholarship","government","html_list","https://foreign.fulbrightonline.org/","https://foreign.fulbrightonline.org/",true],
- ["psc-sierra-leone","Public Service Commission SL (unverified)","job","government","html_list","https://psc.gov.sl/","https://psc.gov.sl/",false],
- ["nassit-sierra-leone","NASSIT (unverified)","job","government","html_list","https://nassit.gov.sl/","https://nassit.gov.sl/",false],
- ["nra-sierra-leone","National Revenue Authority SL (unverified)","job","government","html_list","https://nra.gov.sl/","https://nra.gov.sl/",false],
- ["slrsa-sierra-leone","SLRSA (unverified)","job","government","html_list","https://slrsa.gov.sl/","https://slrsa.gov.sl/",false],
- ["usl-sierra-leone","University of Sierra Leone (unverified)","admission","university","html_list","https://usl.edu.sl/","https://usl.edu.sl/",false],
- ["ipam-sierra-leone","IPAM (unverified)","admission","university","html_list","https://ipam.edu.sl/","https://ipam.edu.sl/",false],
- ["leone-rock","Leone Rock Metals (unverified)","job","private","html_list","https://leonerockmetals.com/","https://leonerockmetals.com/",false],
- ["meya-mining","Meya Mining (unverified)","job","private","html_list","https://meyamining.com/","https://meyamining.com/",false],
- ["koidu-limited","Koidu Limited (unverified)","job","private","html_list","https://koidulimited.com/","https://koidulimited.com/",false],
- ["rokell-bank","Rokel Commercial Bank (unverified)","job","private","html_list","https://rokellbank.sl/","https://rokellbank.sl/",false],
- ["crs-sierra-leone","CRS Sierra Leone (unverified)","job","ngo_un","html_list","https://www.crs.org/","https://www.crs.org/",false],
- ["world-vision-sl","World Vision Sierra Leone (unverified)","job","ngo_un","html_list","https://www.wvi.org/sierra-leone","https://www.wvi.org/sierra-leone",false],
- ["save-children-sl","Save the Children Sierra Leone (unverified)","job","ngo_un","html_list","https://sierraleone.savethechildren.net/","https://sierraleone.savethechildren.net/",false],
- ["pih-sierra-leone","Partners In Health Sierra Leone (unverified)","job","ngo_un","html_list","https://www.pih.org/country/sierra-leone","https://www.pih.org/country/sierra-leone",false],
- ["msf-sierra-leone","MSF Sierra Leone (unverified)","job","ngo_un","html_list","https://www.msf.org/sierra-leone","https://www.msf.org/sierra-leone",false],
  ["chevening","Chevening Scholarships (unverified)","scholarship","government","html_list","https://www.chevening.org/","https://www.chevening.org/",false],
  // Stage 65 Gemini additions: UNVERIFIED, inactive on add, never auto-activated.
  ["mthe-sierra-leone","Ministry of Technical and Higher Education SL (unverified)","scholarship","government","html_list","https://mthe.gov.sl/","https://mthe.gov.sl/",false],
- ["naycom-sierra-leone","National Youth Commission SL (unverified)","training","government","html_list","https://naycom.gov.sl/","https://naycom.gov.sl/",false],
- ["bank-of-sierra-leone","Bank of Sierra Leone (unverified)","job","government","html_list","https://bsl.gov.sl/","https://bsl.gov.sl/",false],
 ];
 const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adapter,feedUrl,homepage,verified]) => ({
   id, name, category, sector, adapter, feedUrl, homepage,
@@ -13490,13 +13421,9 @@ async function handleSourcePoolAdd(request, env, url, admin) {
 // ---------------------------------------------------------------------------
 
 const BROWSER_CATEGORY_TERMS = {
-  job: "vacancy vacancies recruitment \"apply now\" \"application deadline\" careers",
   scholarship: "scholarship \"apply now\" \"application deadline\" eligibility \"fully funded\"",
-  grant: "grant funding \"call for proposals\" \"apply now\" \"application deadline\"",
   fellowship: "fellowship \"apply now\" \"application deadline\" eligibility",
-  internship: "internship vacancies \"apply now\" \"application deadline\"",
-  training: "training course enrol \"apply now\" \"application deadline\"",
-  admission: "admissions \"apply now\" \"application deadline\" \"entry requirements\"",
+  development_project_funding: "development grant project funding \"call for proposals\" \"application deadline\"",
 };
 // Stage 45: job searches were returning news articles. Exclusion
 // terms steer the feed away from editorial content, and every result
