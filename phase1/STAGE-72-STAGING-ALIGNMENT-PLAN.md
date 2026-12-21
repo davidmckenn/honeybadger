@@ -48,6 +48,17 @@ Required controls:
 
 The SQL must be statically checked against every column, constraint, index, FK, function return string, grant and retention rule before any execution approval is requested.
 
+### 72B progress — draft artifacts only
+
+Draft files have been added for review:
+
+- `phase1/20261221_hb2_phase1_forward_draft.sql`
+- `phase1/20261221_hb2_phase1_rollback_draft.sql`
+- `phase1/20261221_hb2_phase1_synthetic_tests_draft.sql`
+- `phase1/STAGE-72B-STATIC-REVIEW.md`
+
+Static inventory confirms 16 table declarations and four function declarations. Stage 72B is **not complete**: line-by-line review and syntax validation remain, and the static review records a blocking stale-claim recovery mismatch between the cleanup function and send-claim precondition. Resolve that specification gap before approval or execution.
+
 ### 72C — Separate staging seed and bucket operation
 Only after migration verification, prepare separate idempotent statements for:
 - `global_daily_send_cap = 0`;
