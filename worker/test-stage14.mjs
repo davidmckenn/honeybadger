@@ -818,7 +818,7 @@ for (const path of [
 // Exceptions kept: opportunity application email + email form inputs.
 r = await call(`/opportunity/${opp.id}`, { headers: abuAuth.headers });
 check("exception: opportunity application email still shown",
-  r.text.includes("jobs@synthetic.example.invalid") &&
+  r.text.includes("awards@synthetic.example.invalid") &&
   !r.text.includes("abudavidmckenn5@example.invalid"));
 r = await call("/register");
 check("exception: register email input kept, hint says email initial",
