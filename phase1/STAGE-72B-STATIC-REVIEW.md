@@ -21,7 +21,7 @@ Source specification: `HB2-PHASE1-SPEC-001`.
 - Functions use create-only DDL rather than replacing an existing function.
 - The rollback drops the four functions first, then tables in dependency-safe order, inside a transaction. It is destructive and does not remove Storage objects.
 - Synthetic test script is wrapped in `BEGIN` and ends in `ROLLBACK`; it uses synthetic `.invalid` email addresses and `example.invalid` URLs only.
-- Synthetic checks cover catalog counts, RLS, no policies, invoker security, representative grants, one-time login-token consumption, rate-limit increments, cap-zero blocking, approved review-first claim, duplicate claim blocking, paused applicant, missing AI consent, approval hash mismatch, expired opportunity, full-automation authorization, and full-automation daily limit.
+- Synthetic checks cover catalog counts, RLS, no policies, invoker security, table grants, all four function EXECUTE grants, valid/expired/invalidated/one-time login-token consumption, rate-limit increments, cap-zero blocking, approved review-first claim, duplicate claim blocking, paused applicant, missing AI consent, approval hash mismatch, expired opportunity, full-automation authorization, and full-automation daily limit.
 - The daily automation limit query is restricted to full-automation applications, consistent with the specification that the per-applicant daily limit applies only to full-automation sends.
 
 ## Blocking review finding — cleanup/retry state mismatch
@@ -30,11 +30,16 @@ The specification says cleanup resets a stale outbox row from `sending` to `pend
 
 This is a specification-level behavior gap. The draft intentionally does not silently add an application status reset because that would change the approved function behavior. The owner of the schema specification must decide whether cleanup should also restore the related application from `sending` to `queued` when resetting a stale outbox claim, or define another recovery transition. Resolve this before approving the migration.
 
+
+## Documented specification risk — daily-cap accounting
+
+The written specification explicitly counts claims only while outbox status is `sending` or `sent`. A claim that later becomes `failed` no longer contributes to the daily count, even though an attempt occurred. The current SQL follows that exact written rule; this is not a draft deviation and must not be silently changed during implementation. The specification's professional review calls for an explicit product decision before any positive global cap is enabled. The cap remains zero, and this accounting behavior must be resolved before any future sending authorization.
+
 ## Remaining verification required
 
 - Run a PostgreSQL parser/linter or equivalent offline syntax validation on the exact SQL files. No DDL has been executed against any database.
 - Complete a line-by-line column, constraint, index, FK, function and grant comparison against the full specification.
-- Expand synthetic tests for expired/invalidated tokens, cleanup behavior, all four function grants, and any remaining edge cases.
+- Expand synthetic tests for cleanup behavior and remaining edge cases. Expired/invalidated token checks and all four function EXECUTE-grant checks have now been added to the draft test file.
 - Capture a staging baseline of legacy table definitions and row counts before any migration is approved, then compare after migration.
 - Run two-session concurrency tests for rate-limit increments and send-slot claims after migration, using synthetic data only.
 - Prepare separate seed and bucket statements and staging-only Worker isolation plan; these are not part of the migration package and are not authorized.
