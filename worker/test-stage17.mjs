@@ -719,14 +719,14 @@ check("home: no page-nav, no sidebar brand (stage 30), topbar links home",
 check("home: opportunity link carries from=/ return path",
   r.text.includes(`/opportunity/${opportunity.id}?from=%2F`));
 
-// Detail from home: Back to home, breadcrumb Home / Jobs / title, Home btn.
+// Detail from home: Back to home, breadcrumb Home / Scholarships / title, Home btn.
 r = await call(`/opportunity/${opportunity.id}?from=%2F`);
 check("detail: nav bar with back, breadcrumb, home",
   r.text.includes('<nav class="page-nav" aria-label="Page navigation">') &&
   r.text.includes('<a class="page-nav-back" href="/" aria-label="Back to home">') &&
   r.text.includes('<ol class="page-crumbs">') &&
   r.text.includes('<li><a href="/">Home</a></li>') &&
-  r.text.includes('<li><a href="/opportunities/scholarships">Jobs</a></li>') &&
+  r.text.includes('<li><a href="/opportunities/scholarships">Scholarships</a></li>') &&
   r.text.includes(`<span class="page-crumb-current" aria-current="page">${opportunity.title}</span>`) &&
   r.text.includes('<a class="page-nav-home" href="/" aria-label="Home">'));
 
