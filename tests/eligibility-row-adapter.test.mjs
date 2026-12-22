@@ -116,4 +116,41 @@ assert.equal(run([row(), scoped], { type: "ngo" }).outcome, "ELIGIBLE");
 assert.equal(run([row()], { type: "ngo" }, { deadline: null }).outcome, "BLOCKED");
 assert.equal(run([row()], { type: "ngo" }, { deadline: "2026-01-01T00:00:00.000Z" }).outcome, "INELIGIBLE");
 
+
+ // Cover the remaining supported database operators.
+const equalsRule = row({
+  id: "equals-rule", rule_group: "registration", applicant_type: null,
+  criterion_key: "registration_status", operator: "equals", expected_value: "active",
+});
+assert.equal(run([row(), equalsRule], { type: "ngo", registration_status: "active" }).outcome, "ELIGIBLE");
+assert.equal(run([row(), equalsRule], { type: "ngo", registration_status: "pending" }).outcome, "INELIGIBLE");
+
+const notInRule = row({
+  id: "not-in-rule", rule_group: "exclusion", applicant_type: null,
+  criterion_key: "country", operator: "not_in", expected_value: ["SL"],
+});
+assert.equal(run([row(), notInRule], { type: "ngo", country: "GH" }).outcome, "ELIGIBLE");
+assert.equal(run([row(), notInRule], { type: "ngo", country: "SL" }).outcome, "INELIGIBLE");
+
+const notEqualsRule = row({
+  id: "not-equals-rule", rule_group: "exclusion", applicant_type: null,
+  criterion_key: "sector", operator: "not_equals", expected_value: "tobacco",
+});
+assert.equal(run([row(), notEqualsRule], { type: "ngo", sector: "health" }).outcome, "ELIGIBLE");
+assert.equal(run([row(), notEqualsRule], { type: "ngo", sector: "tobacco" }).outcome, "INELIGIBLE");
+
+const maxRule = row({
+  id: "max-rule", rule_group: "project_size", applicant_type: null,
+  criterion_key: "requested_amount", operator: "lte", expected_value: 5000,
+});
+assert.equal(run([row(), maxRule], { type: "ngo", requested_amount: 4000 }).outcome, "ELIGIBLE");
+assert.equal(run([row(), maxRule], { type: "ngo", requested_amount: 6000 }).outcome, "INELIGIBLE");
+
+// A non-allow decision on a criterion is deliberately not interpreted as a pass.
+const nonAllowCriterion = row({
+  id: "deny-country-rule", rule_group: "geography", applicant_type: null,
+  decision: "deny", criterion_key: "country", operator: "in", expected_value: ["SL"],
+});
+assert.equal(run([row(), nonAllowCriterion], { type: "ngo", country: "SL" }).outcome, "BLOCKED");
+
 console.log("all eligibility row adapter checks passed");
