@@ -81,3 +81,13 @@ No production changes, staging DDL, deployment, merge, or traffic changes are au
 5. Implement structured eligibility extraction, evidence review, deterministic evaluator and fail-closed drafting gate.
 6. Add individual/organisation application UI and test with synthetic data.
 7. Request founder approval of a specific release candidate before any production action.
+
+
+## 8. Public opportunity-area mapping
+
+The existing HB2 `category` constraint includes legacy values beyond the founder-approved public taxonomy. Do not delete or rewrite those historical values as part of this feature. Add a separate nullable `public_area` field constrained to exactly:
+- `scholarships`
+- `fellowships`
+- `development_projects_funding`
+
+Map existing `scholarship` to `scholarships`, `fellowship` to `fellowships`, and `grant` to `development_projects_funding`. Leave jobs, internships, training and admissions as legacy/internal values with no public area; do not expose them as additional public opportunity areas. New discovery, public browse, search filters and admin publishing must use only the three approved `public_area` values. Development-funding subtype details belong within the third area, not as new public categories.
