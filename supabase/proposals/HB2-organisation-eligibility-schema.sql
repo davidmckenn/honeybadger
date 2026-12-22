@@ -199,6 +199,26 @@ create index if not exists hb2_eligibility_eval_org_idx
   on public.hb2_eligibility_evaluations(organisation_id, evaluated_at desc)
   where organisation_id is not null;
 
+-- Keep the three founder-approved public opportunity areas distinct from
+-- legacy/internal category values. Existing category data is preserved.
+alter table public.hb2_opportunities
+  add column if not exists public_area text;
+alter table public.hb2_opportunities
+  add constraint hb2_opportunities_public_area_check
+  check (public_area is null or public_area in (
+    'scholarships','fellowships','development_projects_funding'
+  )) not valid;
+update public.hb2_opportunities
+set public_area = case
+  when category = 'scholarship' then 'scholarships'
+  when category = 'fellowship' then 'fellowships'
+  when category = 'grant' then 'development_projects_funding'
+  else null
+end
+where public_area is null;
+create index if not exists hb2_opportunities_public_area_status_idx
+  on public.hb2_opportunities(public_area, status, deadline_at);
+
 -- Preserve applicant_id as the acting person. Existing rows remain individual.
 alter table public.hb2_applications
   add column if not exists applicant_subject_type text not null default 'individual',
