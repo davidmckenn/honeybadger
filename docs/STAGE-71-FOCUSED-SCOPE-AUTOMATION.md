@@ -35,13 +35,13 @@ Cloudflare Cron Triggers must match these exact expressions. A scheduled handler
 - Robots rules fail closed; no login, paywall or CAPTCHA bypass.
 - Source selection prioritises least-recently-checked sources; repeated failures quarantine a source and apply retry backoff.
 - Duplicate URL checks happen before AI extraction, with the database uniqueness constraint as a race-condition backstop.
-- Per-run source caps and subrequest budgets constrain Worker execution.
+- Per-run source caps and subrequest budgets constrain Worker execution. Candidate extraction now uses a fixed two-worker pool to overlap network/model waits without creating an unbounded request burst.
 - Opportunity publication is a deterministic server-side gate; an LLM cannot publish or send.
 - Expired listings are removed from public visibility while audit history is retained.
 
 ## Next engineering increments
 
-1. Add a bounded candidate worker pool with a small concurrency limit, preserving per-source caps, duplicate checks, evidence writes and failure isolation. Do not parallelise blindly: the Worker subrequest budget and model provider rate limits must be measured.
+1. Measure the two-worker pool under preview load (duration, provider throttling, subrequest consumption and partial-failure recovery). Increase concurrency only with measured headroom.
 2. Add per-source latency, extraction yield, duplicate rate, verification failure rate and publish-exception metrics. Use these to prioritise healthy high-yield sources, not to weaken authenticity gates.
 3. Add a source freshness monitor and a stale-source queue so a source that has not been checked recently is visible and retried predictably.
 4. Complete the individual/community-group/registered-organisation eligibility workflow and connect it to the fail-closed eligibility evaluator only after schema and integration tests are reviewed.
