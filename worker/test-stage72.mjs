@@ -16,7 +16,7 @@ const block = (start, end) => {
 };
 
 const runs = block("const AUTOMATION_RUNS = [", "const AUTOMATION_BY_CRON");
-assert.match(runs, /cron: "0 20 \\* \\* \\*"/);
+assert.ok(runs.includes('cron: "0 20 * * *"'));
 assert.match(runs, /id: "stale_source_refresh"/);
 assert.match(runs, /seven days/);
 
