@@ -12340,14 +12340,22 @@ function buildSourceConfig(values, existingConfig = {}) {
 
 function formatLastRun(source) {
   const config = sourceConfig(source);
-  if (!config.last_run_at && !config.last_run_status) return "Never run";
+  if (!config.last_run_at && !config.last_run_status) {
+    return `Never run · health ${config.health_state ?? "unknown"}`;
+  }
+  const duration = Number(config.last_run_duration_ms);
+  const durationLabel = Number.isFinite(duration) && duration >= 0
+    ? `duration ${duration < 1000 ? `${Math.round(duration)}ms` : `${(duration / 1000).toFixed(1)}s`}`
+    : null;
   const counts =
     config.last_run_counts && typeof config.last_run_counts === "object"
       ? config.last_run_counts
       : {};
   const parts = [
     String(config.last_run_status ?? "unknown"),
+    config.health_state ? `health ${config.health_state}` : "health unknown",
     config.last_run_at ? formatDateUtc(config.last_run_at) : null,
+    durationLabel,
     `fetched ${counts.fetched ?? 0}`,
     `candidates ${counts.candidates ?? 0}`,
     `draft ${counts.inserted_draft ?? 0}`,
