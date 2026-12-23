@@ -37,6 +37,11 @@ assert.match(record, /"healthy"/);
 assert.match(record, /duration_ms:/);
 assert.match(record, /consecutive_failures: failures/);
 
+const statusDisplay = block("function formatLastRun(", "function validateSourceInput(");
+assert.ok(statusDisplay.includes("health ${config.health_state"));
+assert.match(statusDisplay, /durationLabel/);
+assert.match(statusDisplay, /last_run_duration_ms/);
+
 const sourceRun = block("async function runDiscoveryForSource(", "// Run lock in hb2_settings");
 assert.match(sourceRun, /const startedAt = Date\.now\(\)/);
 assert.match(sourceRun, /elapsedMs\(\)/);
