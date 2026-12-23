@@ -38,6 +38,10 @@ assert.match(matcher, /\["scholarship", "fellowship", "grant"\]/);
 assert.match(matcher, /runId === "retry_due_sources"/);
 assert.doesNotMatch(matcher, /runId === "ats"|training_admissions/);
 
+const sourceGate = block("function discoveryEligible(", "function discoveryMaxItems(");
+assert.match(sourceGate, /inScopeCategory/);
+assert.match(sourceGate, /\["scholarship", "fellowship", "grant"\]/);
+
 assert.match(worker, /const DISPATCH_CRON = "\*\/1 \* \* \* \*"/);
 assert.match(worker, /const CLEANUP_CRON = "17 3 \* \* \*"/);
 assert.match(worker, /const DISCOVERY_CRON = "23 \*\/6 \* \* \*"/);
