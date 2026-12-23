@@ -22555,6 +22555,9 @@ const AUTOMATION_RUNS = [
   { cron: "0 16 * * *", id: "retry_due_sources", hourUtc: 16,
     label: "Retry due sources",
     plain: "Retry approved-scope sources after their backoff period." },
+  { cron: "0 20 * * *", id: "stale_source_refresh", hourUtc: 20,
+    label: "Refresh stale sources",
+    plain: "Refresh approved-scope sources not checked in the last seven days." },
 ];
 const AUTOMATION_BY_CRON = new Map(AUTOMATION_RUNS.map((r) => [r.cron, r]));
 const AUTOMATION_MAX_SOURCES = 10;
@@ -22562,6 +22565,9 @@ const AUTOMATION_SUBREQUEST_BUDGET = 40;
 const AUTOMATION_SOURCE_COST = 4; // fetch+robots+AI+db estimate
 const AUTOMATION_QUARANTINE_FAILURES = 5;
 const AUTOMATION_BACKOFF_HOURS = [4, 12, 24];
+// Refresh sources that have not been checked for seven days. This is a
+// scheduling threshold, not permission to bypass source review or quality gates.
+const SOURCE_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 function automationNextRun(run, now = new Date()) {
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(),
@@ -22589,6 +22595,11 @@ function automationRunMatches(runId, source, now) {
     return !sourceIsSierraLeone(source, config) && !retryDue;
   }
   if (runId === "retry_due_sources") return retryDue;
+  if (runId === "stale_source_refresh") {
+    const checkedAt = source.last_checked_at
+      ? Date.parse(source.last_checked_at) : 0;
+    return !retryDue && (!checkedAt || now.getTime() - checkedAt >= SOURCE_STALE_AFTER_MS);
+  }
   return false;
 }
 function selectAutomationSources(sources, runId, now) {
@@ -22640,7 +22651,7 @@ async function recordAutomationStatus(env, run, result, now) {
   }).catch(() => {});
 }
 
-async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = null) {
+async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = null, durationMs = null) {
   // Re-read so admin edits made during the run are preserved; only the
   // last_run_* keys and last_checked_at are overwritten.
   let config = sourceConfig(source);
@@ -22666,6 +22677,14 @@ async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = 
     last_run_at: now.toISOString(),
     last_run_status: status,
     last_run_counts: counts,
+    last_run_duration_ms: Number.isFinite(durationMs)
+      ? Math.max(0, Math.round(durationMs)) : null,
+    health_state: failures >= AUTOMATION_QUARANTINE_FAILURES
+      ? "quarantined"
+      : failedRun ? "failing"
+      : status === "partial" ? "degraded"
+      : status === "ok" ? "healthy"
+      : (config.health_state ?? "unknown"),
     last_route: routeInfo?.route_used ?? null,
     last_route_attempts: routeInfo?.route_attempts ?? [],
   };
@@ -22691,6 +22710,9 @@ async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = 
     status,
     route_used: routeInfo?.route_used ?? null,
     route_attempts: routeInfo?.route_attempts ?? [],
+    duration_ms: Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : null,
+    health_state: config.health_state,
+    consecutive_failures: failures,
     ...counts,
   });
   await auditSystem(env, "discovery_item", "source", source.id, {
@@ -22706,12 +22728,14 @@ async function recordDiscoveryRun(env, source, status, counts, now, routeInfo = 
 }
 
 async function runDiscoveryForSource(env, source, robotsCache, now) {
+  const startedAt = Date.now();
+  const elapsedMs = () => Math.max(0, Date.now() - startedAt);
   const counts = emptyDiscoveryCounts();
   const config = sourceConfig(source);
   if (!discoveryEligible(source)) {
     noteReason(counts, !source.is_active ? "source_inactive" :
       !source.terms_reviewed_at ? "terms_not_reviewed" : "robots_not_reviewed");
-    await recordDiscoveryRun(env, source, "skipped_ineligible", counts, now);
+    await recordDiscoveryRun(env, source, "skipped_ineligible", counts, now, null, elapsedMs());
     return { counts, status: "skipped_ineligible", route_used: null,
       route_attempts: [] };
   }
@@ -22731,7 +22755,7 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
     noteReason(counts, status === "robots_blocked" ? "robots_blocked" : "fetch_failed");
     await recordDiscoveryRun(env, source, status, counts, now, {
       route_used: null, route_attempts: attempts,
-    });
+    }, elapsedMs());
     return { counts, status, route_used: null, route_attempts: attempts };
   }
   counts.route_fallbacks =
@@ -22764,7 +22788,7 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
     }
   }));
   const status = counts.errors > 0 ? "partial" : "ok";
-  await recordDiscoveryRun(env, source, status, counts, now, adapterResult);
+  await recordDiscoveryRun(env, source, status, counts, now, adapterResult, elapsedMs());
   return { counts, status, route_used: adapterResult.route_used ?? null,
     route_attempts: adapterResult.route_attempts ?? [] };
 }
