@@ -50,5 +50,7 @@ assert.match(worker, /const REMINDER_CRON = "0 6 \* \* \*"/);
 // Publishing remains a deterministic server-side decision; no agent receives
 // a publish/send/approval tool. This is a safety invariant, not a UI convention.
 assert.match(worker, /const FORBIDDEN_AGENT_TOOLS = \[[\s\S]*?"publish"[\s\S]*?"send"/);
+assert.match(worker, /const DISCOVERY_CANDIDATE_CONCURRENCY = 2/);
+assert.match(worker, /await Promise\.all\(Array\.from\(\{ length: workerCount \}/);
 assert.match(worker, /async function maybeAutoPublishOpportunityInner/);
 console.log("Stage 71 scope + automation contract: all checks passed.");
