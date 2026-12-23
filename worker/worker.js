@@ -1,3 +1,5 @@
+import { evaluateAndRecordApplicationEligibility } from "../src/eligibility/application-gate.js";
+
 /**
  * HONEYBADGER HB2 Worker — Stage 12: foundation, auth, intake, discovery,
  * documents, applications, approval model, settings, admin, sending
@@ -8795,6 +8797,55 @@ async function persistApplication(env, application, patch) {
   Object.assign(application, patch);
 }
 
+async function evaluateApplicationEligibility(env, applicant, opportunity, application) {
+  if (!application?.id) throw new UpstreamError(0, "eligibility_context_missing");
+  try {
+    return await evaluateAndRecordApplicationEligibility({
+      applicant,
+      opportunity,
+      loadRules: (opportunityId) =>
+        sbSelect(
+          env,
+          "hb2_opportunity_eligibility_rules",
+          new URLSearchParams({
+            select:
+              "id,rule_group,applicant_type,criterion_key,operator,expected_value,decision,is_mandatory,source_url,source_quote,source_hash,source_retrieved_at,effective_from,effective_until,verification_status",
+            opportunity_id: `eq.${opportunityId}`,
+            order: "created_at.asc",
+          }),
+        ),
+      saveEvaluation: async (payload) => {
+        const rows = await sbInsert(env, "hb2_eligibility_evaluations", [payload]);
+        return Array.isArray(rows) && rows.length ? rows[0] : null;
+      },
+      linkEvaluation: async (evaluationId) => {
+        const rows = await sbUpdateReturning(
+          env,
+          "hb2_applications",
+          new URLSearchParams({
+            id: `eq.${application.id}`,
+            applicant_id: `eq.${applicant.id}`,
+          }),
+          { eligibility_evaluation_id: evaluationId, updated_at: nowIso() },
+        );
+        if (!Array.isArray(rows) || !rows.length) {
+          throw new Error("application_eligibility_link_not_saved");
+        }
+      },
+    });
+  } catch (error) {
+    console.error("eligibility evaluation unavailable", error && error.status, error && error.code);
+    throw new UpstreamError(0, "eligibility_unavailable");
+  }
+}
+
+function eligibilityBlockMessage(result) {
+  if (result?.outcome === "INELIGIBLE") {
+    return "The provider's current mandatory rules indicate that this applicant does not qualify. No AI draft was created.";
+  }
+  return "HONEYBADGER could not verify every mandatory eligibility requirement using current, confirmed provider evidence. No AI draft was created; this opportunity needs human review.";
+}
+
 // ---------------------------------------------------------------------------
 // Stage 4: application draft (GET /apply/:opportunityId, save, AI draft)
 // ---------------------------------------------------------------------------
@@ -9214,7 +9265,13 @@ async function handleApplicationSave(request, env, url, id, auth) {
 // OpenRouter drafting. The prompt contains only this applicant's profile
 // fields and the opportunity's public fields; opportunity text is delimited
 // as untrusted data with an instruction to ignore directions inside it.
-async function openRouterDraft(env, applicant, opportunity) {
+async function openRouterDraft(env, applicant, opportunity, application) {
+  const eligibility = await evaluateApplicationEligibility(env, applicant, opportunity, application);
+  if (!eligibility.allowed) {
+    const error = new UpstreamError(0, "eligibility_blocked");
+    error.eligibilityResult = eligibility.result;
+    throw error;
+  }
   if (!env.OPENROUTER_API_KEY || !env.OPENROUTER_MODEL) {
     throw new UpstreamError(0, "not_configured");
   }
@@ -9387,8 +9444,24 @@ async function handleAiDraft(request, env, url, id, auth) {
 
     let draftText;
     try {
-      draftText = await openRouterDraft(env, auth.applicant, opportunity);
+      draftText = await openRouterDraft(env, auth.applicant, opportunity, application);
     } catch (error) {
+      if (error?.code === "eligibility_blocked") {
+        return messagePage(auth, {
+          title: "Eligibility review required",
+          lede: eligibilityBlockMessage(error.eligibilityResult),
+          status: 409,
+          activePath: "/applications",
+        });
+      }
+      if (error?.code === "eligibility_unavailable") {
+        return messagePage(auth, {
+          title: "Eligibility checks unavailable",
+          lede: "AI drafting is paused because HONEYBADGER cannot access the provider eligibility rules and save an evaluation safely. Your existing draft is unchanged.",
+          status: 503,
+          activePath: "/applications",
+        });
+      }
       console.error("ai draft failed", error && error.status);
       return messagePage(auth, {
         title: "AI drafting unavailable",
@@ -9695,6 +9768,13 @@ async function queueApplicationCore(env, applicant, applicationId) {
 
   const opportunity = await findOpportunityAny(env, application.opportunity_id);
   if (!opportunity) return { result: "not_found" };
+  try {
+    const eligibility = await evaluateApplicationEligibility(env, applicant, opportunity, application);
+    if (!eligibility.allowed) return blocked(eligibilityBlockMessage(eligibility.result));
+  } catch (error) {
+    console.error("queue eligibility check unavailable", error && error.status, error && error.code);
+    return blocked("Eligibility could not be verified, so this application cannot be queued. No external submission was made.");
+  }
   const contentError = contentCompleteError(application, opportunity);
   if (contentError) return blocked(contentError);
   if (applicant.is_paused) {
@@ -24031,7 +24111,7 @@ async function fullAutomationForMatch(env, applicant, opportunity, match) {
       });
       return false;
     }
-    const draftText = await openRouterDraft(env, applicant, opportunity);
+    const draftText = await openRouterDraft(env, applicant, opportunity, application);
     await applyAiDraftText(env, applicant, application, draftText);
     application = await findOwnApplication(env, applicant.id, application.id);
   }
@@ -24292,7 +24372,7 @@ async function draftApplicationAgent(env, payload) {
   ) {
     throw agentError("ai_draft_daily_limit");
   }
-  const draftText = await openRouterDraft(env, applicant, opportunity);
+  const draftText = await openRouterDraft(env, applicant, opportunity, application);
   await applyAiDraftText(env, applicant, application, draftText);
   await auditSystem(env, "agent_draft_created", "application", application.id, {});
   return { drafted: true };
