@@ -1,0 +1,37 @@
+name: Eligibility gate tests
+
+on:
+  push:
+    branches:
+      - build/eligibility-gate-gate-1
+    paths:
+      - "src/eligibility/**"
+      - "tests/**"
+      - "worker/worker.js"
+      - ".github/workflows/eligibility-gate.yml"
+  pull_request:
+    paths:
+      - "src/eligibility/**"
+      - "tests/**"
+      - "worker/worker.js"
+      - ".github/workflows/eligibility-gate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  eligibility-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run eligibility test suites
+        run: >-
+          node --test
+          tests/eligibility-gate.test.mjs
+          tests/eligibility-row-adapter.test.mjs
+          tests/application-gate.test.mjs
