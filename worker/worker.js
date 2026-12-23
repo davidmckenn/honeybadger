@@ -302,14 +302,13 @@ const RATE_LIMITS = {
 };
 
 // Plural URL slug -> singular database category value + display label.
+// HONEYBADGER's focused public scope: scholarships, fellowships, and
+// development projects/funding. "grant" remains the database value for
+// the combined development-projects-and-funding category.
 const CATEGORIES = [
   { slug: "scholarships", value: "scholarship", label: "Scholarships" },
-  { slug: "jobs", value: "job", label: "Jobs" },
-  { slug: "grants", value: "grant", label: "Grants" },
+  { slug: "grants", value: "grant", label: "Development Projects & Funding" },
   { slug: "fellowships", value: "fellowship", label: "Fellowships" },
-  { slug: "internships", value: "internship", label: "Internships" },
-  { slug: "training", value: "training", label: "Training" },
-  { slug: "admissions", value: "admission", label: "Admissions" },
 ];
 
 const CATEGORY_BY_SLUG = new Map(CATEGORIES.map((c) => [c.slug, c]));
@@ -367,20 +366,21 @@ function discoveryUserAgent(env) {
     (contact ? `; contact ${contact}` : "") + ")";
 }
 const DISCOVERY_UA_TOKEN = "honeybadger";
-const DISCOVERY_ADAPTERS = ["ats", "api", "rss", "reliefweb", "sitemap", "html_list", "search"];
+// Only opportunity-source adapters in the approved HONEYBADGER scope.
+// Legacy ATS/job-board and ReliefWeb employment adapters are intentionally
+// not selectable by source configuration.
+const DISCOVERY_ADAPTERS = ["api", "rss", "sitemap", "html_list", "search"];
 const DISCOVERY_ADAPTER_LABELS = {
-  ats: "ATS job board (Greenhouse / Lever / Ashby)",
   api: "Official API (JSON)",
   rss: "RSS / Atom feed",
-  reliefweb: "ReliefWeb API",
   sitemap: "Sitemap",
   html_list: "HTML listing page",
   search: "Search fallback",
 };
-// Stage 47 autonomous posting: lawful multi-route order. A failed or
-// empty route falls through to the next; robots/terms are honored on
-// every route and login/CAPTCHA/paywall walls are never bypassed.
-const SOURCE_ROUTE_ORDER = ["ats", "api", "rss", "sitemap", "html_list", "search"];
+// A failed or empty route falls through to the next; terms and robots
+// policies are honored on every route. Login/CAPTCHA/paywall walls are
+// never bypassed.
+const SOURCE_ROUTE_ORDER = ["api", "rss", "sitemap", "html_list", "search"];
 const AUTONOMOUS_AUTHENTICITY_MIN = 85;
 // Stage 50 (Claude review gaps): apply route must belong to the
 // official/trusted domain, an admin-listed apply domain for that
@@ -22542,16 +22542,13 @@ async function processCandidate(env, source, config, candidate, counts, robotsCa
 const AUTOMATION_RUNS = [
   { cron: "0 5 * * *", id: "sl_priority", hourUtc: 5,
     label: "Sierra Leone priority",
-    plain: "Sierra Leone jobs, NGOs, government and admissions first." },
-  { cron: "0 8 * * *", id: "ats", hourUtc: 8,
-    label: "Official ATS APIs",
-    plain: "Greenhouse, Lever and Ashby official job feeds." },
+    plain: "Scholarships, fellowships and development funding in Sierra Leone." },
   { cron: "0 12 * * *", id: "global_scholarships_grants", hourUtc: 12,
-    label: "Global scholarships, fellowships and grants",
-    plain: "Scholarships, fellowships and grants worldwide." },
-  { cron: "0 16 * * *", id: "training_admissions_retry", hourUtc: 16,
-    label: "Training, admissions and retries",
-    plain: "Training and admissions, plus sources due for retry." },
+    label: "Global scholarships, fellowships and development funding",
+    plain: "Verified scholarships, fellowships and development funding worldwide." },
+  { cron: "0 16 * * *", id: "retry_due_sources", hourUtc: 16,
+    label: "Retry due sources",
+    plain: "Retry approved-scope sources after their backoff period." },
 ];
 const AUTOMATION_BY_CRON = new Map(AUTOMATION_RUNS.map((r) => [r.cron, r]));
 const AUTOMATION_MAX_SOURCES = 10;
@@ -22575,17 +22572,17 @@ function sourceIsSierraLeone(source, config) {
 function automationRunMatches(runId, source, now) {
   const config = sourceConfig(source);
   const category = config.category_default ?? "";
-  const retryDue = config.next_retry_at &&
+  const inScope = ["scholarship", "fellowship", "grant"].includes(category);
+  const retryDue = Boolean(config.next_retry_at) &&
     Date.parse(config.next_retry_at) <= now.getTime();
-  if (runId === "sl_priority") return sourceIsSierraLeone(source, config);
-  if (runId === "ats") return config.adapter === "ats";
+  if (!inScope) return false;
+  if (runId === "sl_priority") {
+    return sourceIsSierraLeone(source, config) && !retryDue;
+  }
   if (runId === "global_scholarships_grants") {
-    return ["scholarship", "fellowship", "grant"].includes(category) &&
-      !sourceIsSierraLeone(source, config);
+    return !sourceIsSierraLeone(source, config) && !retryDue;
   }
-  if (runId === "training_admissions_retry") {
-    return ["training", "admission"].includes(category) || Boolean(retryDue);
-  }
+  if (runId === "retry_due_sources") return retryDue;
   return false;
 }
 function selectAutomationSources(sources, runId, now) {
