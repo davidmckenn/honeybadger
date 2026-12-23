@@ -75,7 +75,8 @@ export async function evaluateAndRecordApplicationEligibility({
   });
 
   if (!evaluation?.id) throw new Error("eligibility_evaluation_not_saved");
-  await linkEvaluation(evaluation.id);
+  // The database integrity trigger permits only eligible evaluations to be linked.
+  if (allowed) await linkEvaluation(evaluation.id);
 
   return {
     allowed,
