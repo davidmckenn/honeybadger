@@ -5,7 +5,7 @@ import { evaluateAndRecordApplicationEligibility } from "../src/eligibility/appl
  * documents, applications, approval model, settings, admin, sending
  * pipeline, QA hardening, automated opportunity discovery, installable PWA.
  *
- * Single-file Worker, no build step, no external dependencies.
+ * Module Worker entrypoint; local eligibility modules are imported from src/eligibility.
  * Build specification: BUILD-SPEC.md (HB2-WORKER-SPEC-012).
  * Schema specification: ../hb2-phase1-schema-specification-2026-12-13.md.
  *
