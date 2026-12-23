@@ -81,6 +81,7 @@ function setup(rows) {
   assert.equal(result.outcome, "BLOCKED");
   assert.equal(calls.saved[0].result, "needs_review");
   assert.equal(calls.saved[0].drafting_allowed, false);
+  assert.equal(calls.linked.length, 0);
 }
 
 {
@@ -89,6 +90,7 @@ function setup(rows) {
   assert.equal(result.allowed, false);
   assert.equal(result.outcome, "INELIGIBLE");
   assert.equal(calls.saved[0].result, "ineligible");
+  assert.equal(calls.linked.length, 0);
 }
 
 {
@@ -97,6 +99,7 @@ function setup(rows) {
   assert.equal(result.allowed, false);
   assert.equal(result.outcome, "BLOCKED");
   assert.equal(calls.saved[0].result, "needs_review");
+  assert.equal(calls.linked.length, 0);
 }
 
 {
@@ -109,6 +112,7 @@ function setup(rows) {
   assert.equal(result.outcome, "BLOCKED");
   assert.ok(result.result.blocked.includes("sources contradict each other"));
   assert.equal(calls.saved[0].drafting_allowed, false);
+  assert.equal(calls.linked.length, 0);
 }
 
 {
