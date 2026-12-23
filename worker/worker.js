@@ -22356,11 +22356,14 @@ function emptyDiscoveryCounts() {
 
 function discoveryEligible(source) {
   const config = sourceConfig(source);
+  const inScopeCategory = ["scholarship", "fellowship", "grant"]
+    .includes(config.category_default);
   return Boolean(
     source &&
       source.is_active &&
       source.terms_reviewed_at &&
       source.robots_reviewed_at &&
+      inScopeCategory &&
       DISCOVERY_ADAPTERS.includes(config.adapter),
   );
 }
