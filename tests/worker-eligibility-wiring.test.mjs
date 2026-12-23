@@ -11,7 +11,7 @@ assert.ok(draftStart >= 0 && draftEnd > draftStart);
 const draftFunction = worker.slice(draftStart, draftEnd);
 assert.ok(
   draftFunction.indexOf("evaluateApplicationEligibility(") <
-    draftFunction.indexOf('fetch("https://openrouter.ai/api/v1/chat/completions")'),
+    draftFunction.indexOf('fetch("https://openrouter.ai/api/v1/chat/completions",'),
   "eligibility must be evaluated before contacting the AI provider",
 );
 
