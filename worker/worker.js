@@ -24111,7 +24111,18 @@ async function fullAutomationForMatch(env, applicant, opportunity, match) {
       });
       return false;
     }
-    const draftText = await openRouterDraft(env, applicant, opportunity, application);
+    let draftText;
+    try {
+      draftText = await openRouterDraft(env, applicant, opportunity, application);
+    } catch (error) {
+      if (["eligibility_blocked", "eligibility_unavailable"].includes(error?.code)) {
+        await auditSystem(env, "agent_queue_blocked", "application", application.id, {
+          reason: error.code,
+        });
+        return false;
+      }
+      throw error;
+    }
     await applyAiDraftText(env, applicant, application, draftText);
     application = await findOwnApplication(env, applicant.id, application.id);
   }
@@ -24372,7 +24383,18 @@ async function draftApplicationAgent(env, payload) {
   ) {
     throw agentError("ai_draft_daily_limit");
   }
-  const draftText = await openRouterDraft(env, applicant, opportunity, application);
+  let draftText;
+  try {
+    draftText = await openRouterDraft(env, applicant, opportunity, application);
+  } catch (error) {
+    if (["eligibility_blocked", "eligibility_unavailable"].includes(error?.code)) {
+      await auditSystem(env, "agent_draft_skipped", "application", application.id, {
+        reason: error.code,
+      });
+      return { drafted: false, reason: error.code };
+    }
+    throw error;
+  }
   await applyAiDraftText(env, applicant, application, draftText);
   await auditSystem(env, "agent_draft_created", "application", application.id, {});
   return { drafted: true };
