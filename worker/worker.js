@@ -563,6 +563,9 @@ const AUTO_POST_GLOBAL_DAILY_CAP_DEFAULT = 100;
 const AUTO_POST_GLOBAL_DAILY_CAP_MAX = 100;
 const DISCOVERY_DEFAULT_MAX_ITEMS = 20;
 const DISCOVERY_MAX_ITEMS_CAP = 50;
+// Bounded parallel extraction shortens discovery runs without creating an
+// unbounded burst against OpenRouter or the Worker subrequest budget.
+const DISCOVERY_CANDIDATE_CONCURRENCY = 2;
 const DISCOVERY_FETCH_TIMEOUT_MS = 10000;
 const DISCOVERY_LOGO_TIMEOUT_MS = 8000;
 const DISCOVERY_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
@@ -22737,14 +22740,29 @@ async function runDiscoveryForSource(env, source, robotsCache, now) {
   counts.candidates = adapterResult.candidates.length;
   counts.skipped_invalid += adapterResult.invalid;
   counts.errors += adapterResult.errors;
-  for (const candidate of adapterResult.candidates) {
-    try {
-      await processCandidate(env, source, config, candidate, counts, robotsCache, now, adapterResult.route_used);
-    } catch (error) {
-      console.error("discovery candidate failed", error && error.status);
-      counts.errors += 1;
+  // Process candidates with a small fixed worker pool. This overlaps
+  // independent network/AI waits while keeping pressure bounded.
+  let nextCandidate = 0;
+  const workerCount = Math.min(
+    DISCOVERY_CANDIDATE_CONCURRENCY,
+    adapterResult.candidates.length,
+  );
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextCandidate++;
+      if (index >= adapterResult.candidates.length) return;
+      const candidate = adapterResult.candidates[index];
+      try {
+        await processCandidate(
+          env, source, config, candidate, counts, robotsCache, now,
+          adapterResult.route_used,
+        );
+      } catch (error) {
+        console.error("discovery candidate failed", error && error.status);
+        counts.errors += 1;
+      }
     }
-  }
+  }));
   const status = counts.errors > 0 ? "partial" : "ok";
   await recordDiscoveryRun(env, source, status, counts, now, adapterResult);
   return { counts, status, route_used: adapterResult.route_used ?? null,
