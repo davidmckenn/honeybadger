@@ -29,9 +29,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Check Worker and eligibility module syntax
+        run: |
+          node --check worker/worker.js
+          node --check src/eligibility/evaluator.js
+          node --check src/eligibility/evaluate-from-rows.js
+          node --check src/eligibility/application-gate.js
       - name: Run eligibility test suites
         run: >-
           node --test
           tests/eligibility-gate.test.mjs
           tests/eligibility-row-adapter.test.mjs
           tests/application-gate.test.mjs
+          tests/worker-eligibility-wiring.test.mjs
