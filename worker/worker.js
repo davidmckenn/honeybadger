@@ -367,8 +367,7 @@ function discoveryUserAgent(env) {
 }
 const DISCOVERY_UA_TOKEN = "honeybadger";
 // Only opportunity-source adapters in the approved HONEYBADGER scope.
-// Legacy ATS/job-board and ReliefWeb employment adapters are intentionally
-// not selectable by source configuration.
+// Only approved opportunity-discovery adapters are selectable.
 const DISCOVERY_ADAPTERS = ["api", "rss", "sitemap", "html_list", "search"];
 const DISCOVERY_ADAPTER_LABELS = {
   api: "Official API (JSON)",
@@ -12373,7 +12372,8 @@ function sourceFormFields(values, idPrefix) {
             ${adapterOptions}
           </select>
         </div>
-<label class="form-label" for="${idPrefix}-feed-url">Feed / listing URL (https)</label>
+        <div class="form-field">
+          <label class="form-label" for="${idPrefix}-feed-url">Feed / listing URL (https)</label>
           <input class="form-input" id="${idPrefix}-feed-url" name="feed_url"
             type="url" maxlength="500" value="${escapeHtml(values.feed_url ?? "")}">
         </div>
