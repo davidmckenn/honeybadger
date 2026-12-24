@@ -1,36 +1,37 @@
 # HONEYBADGER
 
-Automated opportunity discovery and application-assistance platform: jobs, scholarships, internships, fellowships, grants, training and admissions — verified with evidence, matched to applicants, drafted from their own documents, and never sent without the applicant's separate explicit approval for that specific application.
+HONEYBADGER is a global opportunity discovery and AI application-assistance platform focused on exactly three areas:
 
-**Current stage:** 49 (scraper agent + posting agent + admin inspect/delete). 2,125 automated checks.
+1. **Scholarships** — educational funding opportunities.
+2. **Fellowships** — academic, professional, research, and leadership opportunities.
+3. **Development Projects & Funding** — funding opportunities for individuals, community groups, NGOs, and registered organisations.
+
+The platform verifies provider authenticity, eligibility, deadlines, official application routes, and supporting evidence. It rewrites verified facts into original summaries and preserves official source links. AI may prepare an application and its attachments, but the applicant must review and explicitly approve that exact application before any submission. Manual application remains available.
 
 ## Architecture
+- Cloudflare Worker (`worker/worker.js`) serves the API, embedded frontend, and scheduled handlers.
+- Supabase Postgres stores opportunity, applicant, document, application, source, and audit data; private document storage remains private.
+- OpenRouter provides AI; Brevo is reserved for transactional email.
+- Secrets are Worker bindings, never committed to source control.
 
-- Single Cloudflare Worker (`worker/worker.js`) serving the embedded frontend, API, background agent jobs and scheduled handlers.
-- Supabase Postgres (`hb2_*` tables, migrations in `phase1/` REVIEW-002..008), RLS on all tables, service-role-only access from the Worker.
-- AI via OpenRouter; transactional email via Brevo. Secrets are Worker bindings, never in code.
-- Design: warm editorial (cream/coral/ink), Newsreader / DM Sans / JetBrains Mono, Lucide-style icons, one codebase for phone and laptop, 19 languages (English first, Krio second), installable PWA.
+## Standing safety gates
+- No jobs, internships, training, or general admissions discovery.
+- Provider eligibility is checked before an application is prepared, including whether individuals, community groups, NGOs, or registered organisations may apply.
+- Never submit an application or contact a provider without the applicant's separate explicit approval for that specific application.
+- Global send cap stays **0** until the owner explicitly authorises a separately verified live-send phase.
+- No production migration, deployment, traffic change, or cron activation without explicit approval naming the exact change.
+- No real applicant data before production readiness is verified.
+- Auto-publish remains a deterministic server-side decision; agents have no publish/send/approval tool.
+- Respect provider terms, robots.txt, source attribution, and copyright. Store original summaries and official links, not copied third-party pages.
 
-## Standing gates
-
-- Never submit an application or contact an organisation without the applicant's separate explicit approval for that specific application.
-- Global send cap stays 0 until concurrency tests pass; live-send authorisation is separate.
-- No production migration or deploy without explicit founder approval naming the exact version (deploy also naming traffic).
-- No third-party form intake; native intake only.
-- No real applicant data before production is finished.
-- CVs are not antivirus-scanned; never claim they are safe.
-- Auto-publish only for admin-marked trusted sources passing every strict check (official domain, confirmed evidence, authenticity, zero scam flags, not expired). Agents have no publish/send tool.
-
-## Setup (placeholders only — no secrets in this repo)
-
-Required Worker bindings: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `HB_ADMIN_SECRET`, `HB_RATE_LIMIT_HMAC_KEY`, `HB_TOKEN_ENCRYPTION_KEY`, `TURNSTILE_SECRET` (optional), `ASSETS`.
-
-Run tests: `cd worker && node --check worker.js && for t in $(seq 2 49); do node test-stage$t.mjs; done`
+## Local checks
+From the `worker` directory:
+```sh
+node --check worker.js
+node test-stage71.mjs
+node test-stage72.mjs
+node test-stage73.mjs
+```
 
 ## Copyright
-
-Copyright © 2026 Abu David Mckenn. All rights reserved. No license has been chosen yet; no permission is granted to use, copy, modify or distribute this code.
-
-## Contact
-
-Founder: Abu David Mckenn. Contact via the project owner profile.
+Copyright © 2026 Abu David Mckenn. All rights reserved.
