@@ -13636,7 +13636,7 @@ const BROWSER_CATEGORY_TERMS = {
   grant: "grant funding \"call for proposals\" community project NGO nonprofit foundation \"apply now\" \"application deadline\"",
 };
 
-// Stage 45: job searches// Stage 45: job searches were returning news articles. Exclusion
+// Stage 45: job searches were returning news articles. Exclusion
 // terms steer the feed away from editorial content, and every result
 // is then scored opportunity-vs-article below (articles hidden by
 // default, admin can toggle them back on).
@@ -13650,7 +13650,7 @@ const BROWSER_SECTOR_HINTS = {
   aggregator: "",
 };
 
-function browserQueryBuildfunction browserQueryBuild({ query, category, sector, region }) {
+function browserQueryBuild({ query, category, sector, region }) {
   const clean = String(query ?? "")
     .replace(/["<>]/g, " ")
     .replace(/\s+/g, " ")
@@ -13773,7 +13773,7 @@ const GENERIC_PATH_SEGMENTS = new Set([
 const SPECIFIC_TITLE_PATTERN =
   /\b(scholarship|bursary|fellowship|grant|funding|call for (proposals|applications)|seed funding|project funding|community project|research fellowship|postdoctoral|leadership programme|leadership program)\b/;
 
-function genericPageAssessmentfunction genericPageAssessment(input = {}) {
+function genericPageAssessment(input = {}) {
   const title = String(input.title ?? "").trim().toLowerCase()
     .replace(/\s+/g, " ");
   const text = String(input.text ?? input.snippet ?? input.summary ??
@@ -13843,7 +13843,7 @@ const BROWSER_OPPORTUNITY_SIGNALS = [
   [/\b(eligibility|eligible|who can apply|requirements)\b/, 15, "eligibility"],
   [/\b(concept note|project proposal|implementation plan|project budget)\b/, 15, "proposal"],
 ];
-const BROWSER_ARTICLE_SIGNALSconst BROWSER_ARTICLE_SIGNALS = [
+const BROWSER_ARTICLE_SIGNALS = [
   [/\/(news|blog|article|articles|opinion|editorial|stories|story|press|media)\//, 35, "article_path"],
   [/\b(news|blog|opinion|editorial|interview|explained|analysis)\b/, 20, "article_word"],
   [/\b(top|best) \d+\b|\bhow to (get|find|write)\b|\bguide to\b|\btips for\b/, 25, "listicle"],
