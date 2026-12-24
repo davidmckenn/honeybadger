@@ -46,7 +46,7 @@
  * reasons on the application detail page, and review fixes. Preview
  * preparation is documented in PREVIEW-PLAN.md; nothing here deploys.
  * Stage 8 scope: automated opportunity discovery from admin-configured,
- * terms/robots-reviewed sources only (RSS, ReliefWeb API, HTML listing),
+ * terms/robots-reviewed sources only (API, RSS, sitemap, HTML listing),
  * robots.txt honored at fetch time, AI extraction with server-side
  * evidence checks, draft-by-default with opt-in per-source auto-publish,
  * organisation logo fetching into a public bucket with SSRF guards,
@@ -12098,8 +12098,6 @@ function sourceDiscoveryValues(source) {
         : String(config.auto_post_daily_cap),
     apply_domains: Array.isArray(config.apply_domains)
       ? config.apply_domains.join(", ") : "",
-    ats_provider: typeof config.provider?.id === "string" ? config.provider.id : "",
-    ats_board: typeof config.provider?.board === "string" ? config.provider.board : "",
   };
 }
 
@@ -12375,7 +12373,7 @@ function sourceFormFields(values, idPrefix) {
             ${adapterOptions}
           </select>
         </div>
-Feed / listing URL (https; not needed for ReliefWeb API)</label>
+<label class="form-label" for="${idPrefix}-feed-url">Feed / listing URL (https)</label>
           <input class="form-input" id="${idPrefix}-feed-url" name="feed_url"
             type="url" maxlength="500" value="${escapeHtml(values.feed_url ?? "")}">
         </div>
@@ -20766,8 +20764,7 @@ async function fetchHtmlListCandidates(source, config, robotsCache, maxItems, ro
 
 // --- Stage 47 multi-route connectors ---------------------------------------
 // Lawful routes only, in SOURCE_ROUTE_ORDER. Every route honors
-// robots.txt (fail closed) except the official ReliefWeb API, whose
-// terms review is the gate. Login/CAPTCHA/paywall walls are skipped,
+// robots.txt (fail closed). Login/CAPTCHA/paywall walls are skipped,
 // never bypassed. A failed or empty route falls through to the next.
 
 async function fetchDetailCandidate(link, robotsCache) {
@@ -20974,14 +20971,8 @@ function sourceRoutes(source, config) {
   add("sitemap", configured.sitemap?.url);
   add("html_list", configured.html_list?.url);
   add("search", null, configured.search?.query);
-  // Stage 67 finalfix: Start-pack sources carry only a primary
-  // route, so one fetch failure meant zero candidates. Derive
-  // lawful fallbacks from the official base/feed origin: sitemap
-  // then search (robots honoured on every route, search results
-  // filtered to the official host). Configured routes win; derived
-  // routes only fill gaps. ATS/ReliefWeb keep their single
-  // official API route.
-  if (!["ats", "reliefweb"].includes(config.adapter)) {
+  // Stage 67/74: derive lawful fallbacks for every supported adapter.
+  {
     let origin = null;
     try {
       origin = new URL(source.base_url ?? config.feed_url ?? "").origin;
@@ -21413,8 +21404,7 @@ function extractionComplete(fields, candidate, now) {
 
 // --- Organisation logo ------------------------------------------------------
 // Hint first (og:image / feed image / API logo), then the source host's
-// /favicon.ico (skipped for ReliefWeb, whose host is the aggregator, not
-// the organisation). SSRF guard + robots on every hop, 8s timeout, 2 MiB
+// /favicon.ico. SSRF guard + robots on every hop, 8s timeout, 2 MiB
 // cap, magic bytes png/jpeg/webp only (svg/ico/gif/html rejected even
 // when the content type claims an image). Any failure: no logo, the
 // opportunity is unaffected.
@@ -21444,7 +21434,7 @@ function logoImageType(bytes) {
 async function attachOpportunityLogo(env, opportunityId, candidate, config, robotsCache) {
   const hints = [];
   if (candidate.logo_hint_url) hints.push(candidate.logo_hint_url);
-  if (config.adapter !== "reliefweb" && config.adapter !== "manual") {
+  if (config.adapter !== "manual") {
     try {
       hints.push(`${new URL(candidate.source_url).origin}/favicon.ico`);
     } catch {
