@@ -39,15 +39,15 @@ assert.match(routes, /if \(origin && origin\.startsWith\("https:\/\/"\)\)/);
 assert.match(routes, /add\("sitemap"/);
 assert.match(routes, /add\("search"/);
 
-const extraction = block("function validateExtraction(", "function ");
+const extraction = block("function validateExtraction(", "function extractionComplete(");
 assert.doesNotMatch(extraction, /"job"|reliefweb/i);
 
-const sourceEditor = block("function sourceFormHtml(", "function ");
-assert.match(sourceEditor, /<div class="form-field">\s*<label class="form-label" for="\$\{idPrefix\}-feed-url">Feed \/ listing URL/);
+const sourceEditor = block("function sourceFormFields(", "async function listSources(");
+assert.match(sourceEditor, /<div class="form-field">\\s*<label class="form-label" for="\\$\\{idPrefix\\}-feed-url">Feed \\/ listing URL/);
 assert.doesNotMatch(sourceEditor, /ats_provider|ats_board|ReliefWeb API/);
 
-const logo = block("async function attachOpportunityLogo(", "function ");
-assert.match(logo, /if \(config\.adapter !== "manual"\)/);
+const logo = block("async function attachOpportunityLogo(", "function logoImageType(");
+assert.match(logo, /if \\(config\\.adapter !== "manual"\\)/);
 assert.doesNotMatch(logo, /reliefweb/);
 
 console.log("Stage 74 legacy discovery cleanup contracts: all checks passed.");
