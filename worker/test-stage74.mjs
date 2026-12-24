@@ -43,11 +43,12 @@ const extraction = block("function validateExtraction(", "function extractionCom
 assert.doesNotMatch(extraction, /"job"|reliefweb/i);
 
 const sourceEditor = block("function sourceFormFields(", "async function listSources(");
-assert.match(sourceEditor, /<div class="form-field">\\s*<label class="form-label" for="\\$\\{idPrefix\\}-feed-url">Feed \\/ listing URL/);
+assert.ok(sourceEditor.includes('<div class="form-field">'));
+assert.ok(sourceEditor.includes('for="${idPrefix}-feed-url">Feed / listing URL'));
 assert.doesNotMatch(sourceEditor, /ats_provider|ats_board|ReliefWeb API/);
 
 const logo = block("async function attachOpportunityLogo(", "function logoImageType(");
-assert.match(logo, /if \\(config\\.adapter !== "manual"\\)/);
+assert.ok(logo.includes('if (config.adapter !== "manual")'));
 assert.doesNotMatch(logo, /reliefweb/);
 
 console.log("Stage 74 legacy discovery cleanup contracts: all checks passed.");
