@@ -13634,8 +13634,9 @@ const BROWSER_CATEGORY_TERMS = {
   scholarship: "scholarship bursary educational funding \"apply now\" \"application deadline\" eligibility",
   fellowship: "fellowship research leadership professional academic \"apply now\" \"application deadline\" eligibility",
   grant: "grant funding \"call for proposals\" community project NGO nonprofit foundation \"apply now\" \"application deadline\"",
+};
 
-// Stage 45: job searches were returning news articles. Exclusion
+// Stage 45: job searches// Stage 45: job searches were returning news articles. Exclusion
 // terms steer the feed away from editorial content, and every result
 // is then scored opportunity-vs-article below (articles hidden by
 // default, admin can toggle them back on).
@@ -13647,9 +13648,9 @@ const BROWSER_SECTOR_HINTS = {
   private: "foundation philanthropy corporate social responsibility grant",
   university: "university scholarship fellowship research funding",
   aggregator: "",
+};
 
-
-function browserQueryBuild({ query, category, sector, region }) {
+function browserQueryBuildfunction browserQueryBuild({ query, category, sector, region }) {
   const clean = String(query ?? "")
     .replace(/["<>]/g, " ")
     .replace(/\s+/g, " ")
@@ -13770,9 +13771,9 @@ const GENERIC_PATH_SEGMENTS = new Set([
   "employment", "current-vacancies", "open-positions",
 ]);
 const SPECIFIC_TITLE_PATTERN =
-  /\\b(scholarship|bursary|fellowship|grant|funding|call for (proposals|applications)|seed funding|project funding|community project|research fellowship|postdoctoral|leadership programme|leadership program)\\b/
+  /\b(scholarship|bursary|fellowship|grant|funding|call for (proposals|applications)|seed funding|project funding|community project|research fellowship|postdoctoral|leadership programme|leadership program)\b/;
 
-function genericPageAssessment(input = {}) {
+function genericPageAssessmentfunction genericPageAssessment(input = {}) {
   const title = String(input.title ?? "").trim().toLowerCase()
     .replace(/\s+/g, " ");
   const text = String(input.text ?? input.snippet ?? input.summary ??
@@ -13831,18 +13832,18 @@ function genericPageAssessment(input = {}) {
 // an editorial article. Deterministic signals only; the admin toggle
 // can show articles, and authenticity badges are unchanged.
 const BROWSER_OPPORTUNITY_SIGNALS = [
-  [/\\b(scholarship|bursary|tuition funding)\\b/, 30, "education_funding"],
-  [/\\bfellowship\\b|\\bpostdoctoral (position|fellowship)\\b/, 30, "fellowship"],
-  [/\\b(grant|grantmaking|seed funding|project funding)\\b/, 30, "project_funding"],
-  [/\\bcall for (proposals|applications)\\b/, 30, "call"],
-  [/\\b(community|local) (project|initiative|organisation)\\b/, 15, "community_project"],
-  [/\\b(nonprofit|non-profit|NGO|civil society|community group)\\b/, 15, "eligible_applicant"],
-  [/\\b(apply now|how to apply|application (deadline|form|process))\\b/, 25, "apply"],
-  [/\\b(closing date|deadline|applications close)\\b/, 20, "deadline"],
-  [/\\b(eligibility|eligible|who can apply|requirements)\\b/, 15, "eligibility"],
-  [/\\b(concept note|project proposal|implementation plan|project budget)\\b/, 15, "proposal"],
-
-const BROWSER_ARTICLE_SIGNALS = [
+  [/\b(scholarship|bursary|tuition funding)\b/, 30, "education_funding"],
+  [/\bfellowship\b|\bpostdoctoral (position|fellowship)\b/, 30, "fellowship"],
+  [/\b(grant|grantmaking|seed funding|project funding)\b/, 30, "project_funding"],
+  [/\bcall for (proposals|applications)\b/, 30, "call"],
+  [/\b(community|local) (project|initiative|organisation)\b/, 15, "community_project"],
+  [/\b(nonprofit|non-profit|NGO|civil society|community group)\b/, 15, "eligible_applicant"],
+  [/\b(apply now|how to apply|application (deadline|form|process))\b/, 25, "apply"],
+  [/\b(closing date|deadline|applications close)\b/, 20, "deadline"],
+  [/\b(eligibility|eligible|who can apply|requirements)\b/, 15, "eligibility"],
+  [/\b(concept note|project proposal|implementation plan|project budget)\b/, 15, "proposal"],
+];
+const BROWSER_ARTICLE_SIGNALSconst BROWSER_ARTICLE_SIGNALS = [
   [/\/(news|blog|article|articles|opinion|editorial|stories|story|press|media)\//, 35, "article_path"],
   [/\b(news|blog|opinion|editorial|interview|explained|analysis)\b/, 20, "article_word"],
   [/\b(top|best) \d+\b|\bhow to (get|find|write)\b|\bguide to\b|\btips for\b/, 25, "listicle"],
