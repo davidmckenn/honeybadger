@@ -12321,15 +12321,6 @@ function buildSourceConfig(values, existingConfig = {}) {
   config.auto_post_daily_cap =
     Number.parseInt(values.auto_post_daily_cap, 10) ||
     AUTO_POST_SOURCE_DAILY_CAP_DEFAULT;
-  if (values.adapter === "ats" && values.ats_provider && values.ats_board) {
-    config.provider = { id: values.ats_provider, board: values.ats_board };
-    // Derived public API URL records the official ATS host for the
-    // Stage 47/50 domain checks; the board token is the only input.
-    const provider = ATS_PROVIDERS[values.ats_provider];
-    if (provider) config.feed_url = provider.apiUrl(values.ats_board);
-  } else {
-    delete config.provider;
-  }
   const applyDomains = parseApplyDomains(values.apply_domains);
   if (applyDomains.length) config.apply_domains = applyDomains;
   else delete config.apply_domains;
@@ -12394,8 +12385,6 @@ function validateSourceInput(form) {
     link_pattern: String(form.get("link_pattern") ?? "").trim(),
     auto_post_daily_cap: String(form.get("auto_post_daily_cap") ?? "").trim(),
     apply_domains: String(form.get("apply_domains") ?? "").trim().slice(0, 500),
-    ats_provider: String(form.get("ats_provider") ?? "").trim().toLowerCase(),
-    ats_board: String(form.get("ats_board") ?? "").trim().toLowerCase(),
   };
   const errors = [];
   if (!values.name) errors.push("Source name is required.");
@@ -12418,14 +12407,6 @@ function validateSourceInput(form) {
   }
   if (values.adapter && !DISCOVERY_ADAPTERS.includes(values.adapter)) {
     errors.push("Choose a discovery adapter, or none for a manual source.");
-  }
-  if (values.adapter === "ats") {
-    if (!ATS_PROVIDER_IDS.includes(values.ats_provider)) {
-      errors.push("Choose an ATS provider: Greenhouse, Lever or Ashby.");
-    }
-    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(values.ats_board)) {
-      errors.push("Board token must be the employer's ATS board name (letters, numbers, - or _), e.g. the part after boards.greenhouse.io/ in the careers link.");
-    }
   }
   if (["api", "rss", "sitemap", "html_list"].includes(values.adapter)) {
     if (!values.feed_url) {
@@ -12565,27 +12546,7 @@ function sourceFormFields(values, idPrefix) {
             ${adapterOptions}
           </select>
         </div>
-        <div class="form-field">
-          <label class="form-label" for="${idPrefix}-ats-provider">ATS provider (only for ATS job board adapter)</label>
-          <select class="form-input" id="${idPrefix}-ats-provider" name="ats_provider">
-            <option value=""${!values.ats_provider ? " selected" : ""}>None</option>
-            ${ATS_PROVIDER_IDS.map((id) => `<option value="${escapeHtml(id)}"${values.ats_provider === id ? " selected" : ""}>${escapeHtml(ATS_PROVIDERS[id].label)}</option>`).join("")}
-          </select>
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="${idPrefix}-ats-board">ATS board token (employer's board name)</label>
-          <input class="form-input" id="${idPrefix}-ats-board" name="ats_board"
-            type="text" maxlength="64" placeholder="e.g. acmehealth"
-            value="${escapeHtml(values.ats_board ?? "")}">
-          <p class="form-note">For an ATS source, choose the provider and
-            enter the board token from the employer's careers link
-            (boards.greenhouse.io/<b>token</b>, jobs.lever.co/<b>token</b>
-            or jobs.ashbyhq.com/<b>token</b>). HONEYBADGER reads the
-            provider's public job API — no login, no password. Feed URL
-            below is not needed for ATS sources.</p>
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="${idPrefix}-feed-url">Feed / listing URL (https; not needed for ReliefWeb API)</label>
+Feed / listing URL (https; not needed for ReliefWeb API)</label>
           <input class="form-input" id="${idPrefix}-feed-url" name="feed_url"
             type="url" maxlength="500" value="${escapeHtml(values.feed_url ?? "")}">
         </div>
@@ -13205,14 +13166,9 @@ const SOURCE_POOL_BASE = [
 ];
 
 const POOL_CATEGORY_LABELS = {
-  job: "Jobs",
   scholarship: "Scholarships",
-  grant: "Grants",
+  grant: "Development Projects & Funding",
   fellowship: "Fellowships",
-  internship: "Internships",
-  training: "Training",
-  admission: "Admissions",
-  mixed: "Mixed",
 };
 
 // Stage 30 expansion: every entry below was verified live on
@@ -13418,7 +13374,8 @@ const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adap
   robotsNote: verified ? "Site responded 2026-12-16; robots honoured at crawl time, fail-closed." : "Unverified 2026-12-16 (no/failed response); do not activate until checked.",
 }));
 
-const SOURCE_POOL = [...SOURCE_POOL_BASE, ...SOURCE_POOL_EXPANSION, ...SOURCE_POOL_SIERRA_LEONE.filter(e=>!SOURCE_POOL_BASE.some(b=>b.id===e.id)&&!SOURCE_POOL_EXPANSION.some(b=>b.id===e.id))];
+const SOURCE_POOL = [...SOURCE_POOL_BASE, ...SOURCE_POOL_EXPANSION, ...SOURCE_POOL_SIERRA_LEONE.filter(e=>!SOURCE_POOL_BASE.some(b=>b.id===e.id)&&!SOURCE_POOL_EXPANSION.some(b=>b.id===e.id))]
+  .filter((entry) => ["scholarship", "fellowship", "grant"].includes(entry.category));
 
 const SOURCE_POOL_BY_ID = new Map(SOURCE_POOL.map((e) => [e.id, e]));
 
@@ -13674,14 +13631,11 @@ async function handleSourcePoolAdd(request, env, url, admin) {
 // ---------------------------------------------------------------------------
 
 const BROWSER_CATEGORY_TERMS = {
-  job: "vacancy vacancies recruitment \"apply now\" \"application deadline\" careers",
-  scholarship: "scholarship \"apply now\" \"application deadline\" eligibility \"fully funded\"",
-  grant: "grant funding \"call for proposals\" \"apply now\" \"application deadline\"",
-  fellowship: "fellowship \"apply now\" \"application deadline\" eligibility",
-  internship: "internship vacancies \"apply now\" \"application deadline\"",
-  training: "training course enrol \"apply now\" \"application deadline\"",
-  admission: "admissions \"apply now\" \"application deadline\" \"entry requirements\"",
+  scholarship: "scholarship bursary educational funding \"apply now\" \"application deadline\" eligibility",
+  fellowship: "fellowship research leadership professional academic \"apply now\" \"application deadline\" eligibility",
+  grant: "grant funding \"call for proposals\" community project NGO nonprofit foundation \"apply now\" \"application deadline\"",
 };
+
 // Stage 45: job searches were returning news articles. Exclusion
 // terms steer the feed away from editorial content, and every result
 // is then scored opportunity-vs-article below (articles hidden by
@@ -13689,10 +13643,10 @@ const BROWSER_CATEGORY_TERMS = {
 const BROWSER_EXCLUSION_TERMS =
   "-news -article -articles -blog -opinion -editorial -interview -story -stories";
 const BROWSER_SECTOR_HINTS = {
-  government: "government official",
-  ngo_un: "NGO United Nations agency",
-  private: "company careers",
-  university: "university",
+  government: "government ministry public funding programme",
+  ngo_un: "NGO United Nations agency foundation development funding",
+  private: "foundation philanthropy corporate social responsibility grant",
+  university: "university scholarship fellowship research funding",
   aggregator: "",
 };
 
@@ -13817,7 +13771,7 @@ const GENERIC_PATH_SEGMENTS = new Set([
   "employment", "current-vacancies", "open-positions",
 ]);
 const SPECIFIC_TITLE_PATTERN =
-  /\b(vacanc(y|ies)|officer|manager|coordinator|consultant|director|analyst|engineer|nurse|teacher|assistant|specialist|advisor|adviser|intern(ship)?|fellow(ship)?|scholarship|grant|training|admission|call for (proposals|applications|papers)|programme|program|role|position|supervisor|technician|accountant|driver|cook|midwife|pharmacist|lecturer|researcher|developer|designer|editor|writer|lead|head of|chief|administrator|secretary|clerk|guard|operator|inspector|auditor|lawyer|doctor|surgeon|professor|principal|bursar|registrar|librarian)\b/;
+  /\b(scholarship|bursary|fellowship|grant|funding|call for (proposals|applications)|seed funding|project funding|community project|research fellowship|postdoctoral|leadership programme|leadership program)\b/;
 
 function genericPageAssessment(input = {}) {
   const title = String(input.title ?? "").trim().toLowerCase()
@@ -13878,14 +13832,16 @@ function genericPageAssessment(input = {}) {
 // an editorial article. Deterministic signals only; the admin toggle
 // can show articles, and authenticity badges are unchanged.
 const BROWSER_OPPORTUNITY_SIGNALS = [
-  [/\bvacanc(y|ies)\b/, 30, "vacancy"],
-  [/\brecruit(ment|ing)\b/, 25, "recruitment"],
-  [/\bapply now\b|\bhow to apply\b|\bapplication (deadline|form|process)\b/, 25, "apply"],
-  [/\bclosing date\b|\bdeadline\b/, 20, "deadline"],
-  [/\beligibility\b|\beligible\b|\brequirements\b/, 15, "eligibility"],
-  [/\bjob opening\b|\bposition\b|\bpost title\b|\bterms of reference\b/, 15, "position"],
-  [/\bcall for (proposals|applications)\b/, 25, "call"],
-  [/\bscholarship\b|\bfellowship\b|\binternship\b/, 10, "category"],
+  [/\b(scholarship|bursary|tuition funding)\b/, 30, "education_funding"],
+  [/\bfellowship\b|\bpostdoctoral (position|fellowship)\b/, 30, "fellowship"],
+  [/\b(grant|grantmaking|seed funding|project funding)\b/, 30, "project_funding"],
+  [/\bcall for (proposals|applications)\b/, 30, "call"],
+  [/\b(community|local) (project|initiative|organisation)\b/, 15, "community_project"],
+  [/\b(nonprofit|non-profit|NGO|civil society|community group)\b/, 15, "eligible_applicant"],
+  [/\b(apply now|how to apply|application (deadline|form|process))\b/, 25, "apply"],
+  [/\b(closing date|deadline|applications close)\b/, 20, "deadline"],
+  [/\b(eligibility|eligible|who can apply|requirements)\b/, 15, "eligibility"],
+  [/\b(concept note|project proposal|implementation plan|project budget)\b/, 15, "proposal"],
 ];
 const BROWSER_ARTICLE_SIGNALS = [
   [/\/(news|blog|article|articles|opinion|editorial|stories|story|press|media)\//, 35, "article_path"],
@@ -21342,9 +21298,7 @@ function sourceRoutes(source, config) {
   const configured = config.routes && typeof config.routes === "object"
     ? config.routes : {};
   // Primary adapter first in its lawful slot, then configured routes.
-  if (config.adapter === "ats") add("ats", config.feed_url || "ats");
-  else if (config.adapter === "reliefweb") add("api", "reliefweb");
-  else if (config.adapter === "api") add("api", config.feed_url);
+  if (config.adapter === "api") add("api", config.feed_url);
   else if (config.adapter === "rss") add("rss", config.feed_url);
   else if (config.adapter === "sitemap") add("sitemap", config.feed_url);
   else if (config.adapter === "html_list") add("html_list", config.feed_url);
@@ -21382,7 +21336,7 @@ function sourceRoutes(source, config) {
   // Primary adapter route first (admin-chosen), then lawful
   // fallbacks in SOURCE_ROUTE_ORDER. Derived sitemap must not jump
   // ahead of a configured html_list primary (Stage 67).
-  const primaryType = config.adapter === "reliefweb" ? "api" : config.adapter;
+  const primaryType = config.adapter;
   const order = (route) => (route.type === primaryType ? -1
     : SOURCE_ROUTE_ORDER.indexOf(route.type));
   return routes.sort((a, b) => order(a) - order(b));
@@ -21397,11 +21351,7 @@ async function fetchSourceCandidates(source, config, robotsCache, maxItems) {
   for (const route of routes) {
     try {
       let result;
-      if (route.type === "ats") {
-        result = await fetchAtsCandidates(source, config, robotsCache, maxItems);
-      } else if (route.type === "api" && route.url === "reliefweb") {
-        result = await fetchReliefWebCandidates(source, config, robotsCache, maxItems);
-      } else if (route.type === "api") {
+      if (route.type === "api") {
         result = await fetchApiCandidates(source, config, robotsCache, maxItems, route.url);
       } else if (route.type === "rss") {
         result = await fetchRssCandidates(source, config, robotsCache, maxItems, route.url);
@@ -21903,8 +21853,6 @@ function hostMatchesOfficial(source, opportunityUrl) {
   const config = sourceConfig(source);
   // Stage 54: a listing on the configured ATS provider's own board
   // host is the employer's official listing for that source.
-  const atsProvider = ATS_PROVIDERS[config.provider?.id];
-  if (atsProvider && atsProvider.listingHosts.includes(host)) return true;
   const bases = [
     source?.base_url, config.feed_url,
     config.routes?.api?.url, config.routes?.rss?.url,
@@ -21963,7 +21911,6 @@ function applyRouteDomainOk(source, opportunity) {
   const allowed = [
     ...officialDomains,
     ...parseApplyDomains(config.apply_domains),
-    ...KNOWN_ATS_DOMAINS,
   ];
   const check = (host) => allowed.some((d) => hostWithin(host, d));
   const urlOk = !opportunity?.application_url ||
