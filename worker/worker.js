@@ -13191,7 +13191,7 @@ const SL_PACK_ROWS = [
  ["mthe-sierra-leone","Ministry of Technical and Higher Education SL (unverified)","scholarship","government","html_list","https://mthe.gov.sl/","https://mthe.gov.sl/",false],
  ["naycom-sierra-leone","National Youth Commission SL (unverified)","training","government","html_list","https://naycom.gov.sl/","https://naycom.gov.sl/",false],
  ["bank-of-sierra-leone","Bank of Sierra Leone (unverified)","job","government","html_list","https://bsl.gov.sl/","https://bsl.gov.sl/",false],
-];
+].filter((row) => ["scholarship", "fellowship", "grant"].includes(row[2]));
 const SOURCE_POOL_SIERRA_LEONE = SL_PACK_ROWS.map(([id,name,category,sector,adapter,feedUrl,homepage,verified]) => ({
   id, name, category, sector, adapter, feedUrl, homepage,
   linkPattern: "/*", region: "Sierra Leone", countryDefault: "SL",
