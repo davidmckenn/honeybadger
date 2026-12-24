@@ -12408,14 +12408,6 @@ function validateSourceInput(form) {
   if (values.adapter && !DISCOVERY_ADAPTERS.includes(values.adapter)) {
     errors.push("Choose a discovery adapter, or none for a manual source.");
   }
-  if (values.adapter === "ats") {
-    if (!ATS_PROVIDER_IDS.includes(values.ats_provider)) {
-      errors.push("Choose an ATS provider: Greenhouse, Lever or Ashby.");
-    }
-    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(values.ats_board)) {
-      errors.push("Board token must be the employer's ATS board name (letters, numbers, - or _), e.g. the part after boards.greenhouse.io/ in the careers link.");
-    }
-  }
   if (["api", "rss", "sitemap", "html_list"].includes(values.adapter)) {
     if (!values.feed_url) {
       errors.push("Feed / listing URL is required for this adapter.");
@@ -12554,27 +12546,7 @@ function sourceFormFields(values, idPrefix) {
             ${adapterOptions}
           </select>
         </div>
-        <div class="form-field">
-          <label class="form-label" for="${idPrefix}-ats-provider">ATS provider (only for ATS job board adapter)</label>
-          <select class="form-input" id="${idPrefix}-ats-provider" name="ats_provider">
-            <option value=""${!values.ats_provider ? " selected" : ""}>None</option>
-            ${ATS_PROVIDER_IDS.map((id) => `<option value="${escapeHtml(id)}"${values.ats_provider === id ? " selected" : ""}>${escapeHtml(ATS_PROVIDERS[id].label)}</option>`).join("")}
-          </select>
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="${idPrefix}-ats-board">ATS board token (employer's board name)</label>
-          <input class="form-input" id="${idPrefix}-ats-board" name="ats_board"
-            type="text" maxlength="64" placeholder="e.g. acmehealth"
-            value="${escapeHtml(values.ats_board ?? "")}">
-          <p class="form-note">For an ATS source, choose the provider and
-            enter the board token from the employer's careers link
-            (boards.greenhouse.io/<b>token</b>, jobs.lever.co/<b>token</b>
-            or jobs.ashbyhq.com/<b>token</b>). HONEYBADGER reads the
-            provider's public job API — no login, no password. Feed URL
-            below is not needed for ATS sources.</p>
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="${idPrefix}-feed-url">Feed / listing URL (https; not needed for ReliefWeb API)</label>
+Feed / listing URL (https; not needed for ReliefWeb API)</label>
           <input class="form-input" id="${idPrefix}-feed-url" name="feed_url"
             type="url" maxlength="500" value="${escapeHtml(values.feed_url ?? "")}">
         </div>
@@ -13798,7 +13770,7 @@ const GENERIC_PATH_SEGMENTS = new Set([
   "employment", "current-vacancies", "open-positions",
 ]);
 const SPECIFIC_TITLE_PATTERN =
-  /\b(vacanc(y|ies)|officer|manager|coordinator|consultant|director|analyst|engineer|nurse|teacher|assistant|specialist|advisor|adviser|intern(ship)?|fellow(ship)?|scholarship|grant|training|admission|call for (proposals|applications|papers)|programme|program|role|position|supervisor|technician|accountant|driver|cook|midwife|pharmacist|lecturer|researcher|developer|designer|editor|writer|lead|head of|chief|administrator|secretary|clerk|guard|operator|inspector|auditor|lawyer|doctor|surgeon|professor|principal|bursar|registrar|librarian)\b/;
+  /\\b(scholarship|bursary|fellowship|grant|funding|call for (proposals|applications)|seed funding|project funding|community project|research fellowship|postdoctoral|leadership programme|leadership program)\\b/
 
 function genericPageAssessment(input = {}) {
   const title = String(input.title ?? "").trim().toLowerCase()
@@ -13859,15 +13831,17 @@ function genericPageAssessment(input = {}) {
 // an editorial article. Deterministic signals only; the admin toggle
 // can show articles, and authenticity badges are unchanged.
 const BROWSER_OPPORTUNITY_SIGNALS = [
-  [/\bvacanc(y|ies)\b/, 30, "vacancy"],
-  [/\brecruit(ment|ing)\b/, 25, "recruitment"],
-  [/\bapply now\b|\bhow to apply\b|\bapplication (deadline|form|process)\b/, 25, "apply"],
-  [/\bclosing date\b|\bdeadline\b/, 20, "deadline"],
-  [/\beligibility\b|\beligible\b|\brequirements\b/, 15, "eligibility"],
-  [/\bjob opening\b|\bposition\b|\bpost title\b|\bterms of reference\b/, 15, "position"],
-  [/\bcall for (proposals|applications)\b/, 25, "call"],
-  [/\bscholarship\b|\bfellowship\b|\binternship\b/, 10, "category"],
-];
+  [/\\b(scholarship|bursary|tuition funding)\\b/, 30, "education_funding"],
+  [/\\bfellowship\\b|\\bpostdoctoral (position|fellowship)\\b/, 30, "fellowship"],
+  [/\\b(grant|grantmaking|seed funding|project funding)\\b/, 30, "project_funding"],
+  [/\\bcall for (proposals|applications)\\b/, 30, "call"],
+  [/\\b(community|local) (project|initiative|organisation)\\b/, 15, "community_project"],
+  [/\\b(nonprofit|non-profit|NGO|civil society|community group)\\b/, 15, "eligible_applicant"],
+  [/\\b(apply now|how to apply|application (deadline|form|process))\\b/, 25, "apply"],
+  [/\\b(closing date|deadline|applications close)\\b/, 20, "deadline"],
+  [/\\b(eligibility|eligible|who can apply|requirements)\\b/, 15, "eligibility"],
+  [/\\b(concept note|project proposal|implementation plan|project budget)\\b/, 15, "proposal"],
+
 const BROWSER_ARTICLE_SIGNALS = [
   [/\/(news|blog|article|articles|opinion|editorial|stories|story|press|media)\//, 35, "article_path"],
   [/\b(news|blog|opinion|editorial|interview|explained|analysis)\b/, 20, "article_word"],
